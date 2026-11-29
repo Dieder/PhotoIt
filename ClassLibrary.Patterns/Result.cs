@@ -1,6 +1,5 @@
-﻿namespace CleanCode.Patterns
+﻿namespace PhotoIt.Patterns
 {
-
     public sealed class Result<T>
     {
         public bool IsSuccess { get; }
