@@ -1,4 +1,4 @@
-﻿namespace CleanCode.Patterns
+﻿namespace PhotoIt.Patterns
 {
     public static class ResultExtensions
     {
