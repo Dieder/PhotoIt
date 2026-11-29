@@ -110,6 +110,7 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
     httpsOnly: true
     siteConfig: {
       linuxFxVersion: 'DOTNETCORE|10.0'
+      healthCheckPath: '/health'
       alwaysOn: appServiceSkuName != 'F1'
       webSocketsEnabled: true // Required by Blazor Server
       ftpsState: 'Disabled'
