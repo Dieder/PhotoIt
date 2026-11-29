@@ -28,7 +28,7 @@ The web app stores Identity, albums, photo metadata, and layouts in Azure Cosmos
 
 ## Deploying to Azure
 
-`infra/main.bicep` creates a Linux App Service plan and web app (system-assigned managed identity, .NET 10, WebSockets on), a Log Analytics workspace, and workspace-based Application Insights. It reuses the existing Cosmos DB account `photoitadmin` (same resource group as the deployment) and the existing storage account `stvisionengine7632i5tmw`, granting the web app **Storage Blob Data Contributor** on it. The web app receives `CosmosdbConnection`, `AzureStorage__*`, and `APPLICATIONINSIGHTS_CONNECTION_STRING` as app settings; telemetry is exported to Application Insights through Azure Monitor OpenTelemetry.
+`infra/main.bicep` creates a Linux App Service plan and web app (system-assigned managed identity, .NET 10, WebSockets on), a Log Analytics workspace, workspace-based Application Insights, and Azure Communication Services Email resources. It reuses the existing Cosmos DB account `photoitadmin` (same resource group as the deployment) and the existing storage account `stvisionengine7632i5tmw`, granting the web app **Storage Blob Data Contributor** on it. The web app's managed identity receives the Communication and Email Service Owner role on the ACS resource. The web app receives `Email__Endpoint` and `Email__Sender` alongside its existing `CosmosdbConnection`, `AzureStorage__*`, and `APPLICATIONINSIGHTS_CONNECTION_STRING` app settings. The included Azure-managed sender domain is intended for development and testing; configure a verified custom domain for production.
 
 ```powershell
 az deployment group create -g photoIt --template-file infra\main.bicep `
@@ -61,6 +61,15 @@ The web app reads settings from `PhotoIt.Web/appsettings.json`, environment vari
 | `VisionEngine:Scope` | With `BaseUrl` | API scope, e.g. `api://{api-client-id}/.default`. |
 | `VisionEngine:TenantId`, `ClientId`, `ClientSecret` | No | App registration PhotoIt uses to call VisionEngine (client credentials). If omitted, `DefaultAzureCredential` is used (for example a managed identity). Keep the secret in user secrets or App Service settings. |
 | `VisionEngine:PollIntervalSeconds`, `TimeoutSeconds` | No | Status polling interval (default 3) and maximum wait for an edit (default 300). |
+| `Email:Endpoint` | Yes | HTTPS endpoint of the Azure Communication Services resource. |
+| `Email:Sender` | Yes | Sender address from the linked, verified Azure Communication Services Email domain. |
+
+For local development, set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity also needs the Communication and Email Service Owner role on the ACS resource:
+
+```powershell
+dotnet user-secrets set "Email:Endpoint" "https://<acs-resource>.communication.azure.com" --project PhotoIt.Web\PhotoIt.Web.csproj
+dotnet user-secrets set "Email:Sender" "DoNotReply@<verified-domain>" --project PhotoIt.Web\PhotoIt.Web.csproj
+```
 
 ### AI photo editing
 

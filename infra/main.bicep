@@ -77,6 +77,13 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
   }
 }
 
+module mail 'mail.bicep' = {
+  name: 'email-resources'
+  params: {
+    appName: appName
+  }
+}
+
 resource plan 'Microsoft.Web/serverfarms@2025-03-01' = {
   name: '${appName}-plan'  
   location: location
@@ -103,14 +110,27 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
     httpsOnly: true
     siteConfig: {
       linuxFxVersion: 'DOTNETCORE|10.0'
+      healthCheckPath: '/health'
       alwaysOn: appServiceSkuName != 'F1'
       webSocketsEnabled: true // Required by Blazor Server
       ftpsState: 'Disabled'
       minTlsVersion: '1.2'
       appSettings: [
         {
+          name: 'ASPNETCORE_ENVIRONMENT'
+          value: 'Development'
+        }
+        {
           name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
           value: appInsights.properties.ConnectionString
+        }
+        {
+          name: 'Email__Endpoint'
+          value: mail.outputs.acsEndpoint
+        }
+        {
+          name: 'Email__Sender'
+          value: mail.outputs.senderAddress
         }
         {
           name: 'CosmosdbConnection'
@@ -167,6 +187,14 @@ module storageAccess 'storage-access.bicep' = {
   scope: resourceGroup(storageResourceGroupName)
   params: {
     storageAccountName: storageAccountName
+    principalId: webApp.identity.principalId
+  }
+}
+
+module emailRole 'roles.bicep' = {
+  name: 'acs-email-role'
+  params: {
+    acsName: mail.outputs.acsName
     principalId: webApp.identity.principalId
   }
 }

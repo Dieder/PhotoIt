@@ -1,12 +1,22 @@
 ﻿@page "/"
+@inject AlbumCatalog Catalog
+@inject AuthenticationStateProvider AuthStateProvider
 
 <PageTitle>Photo It Albums</PageTitle>
 
-    <AuthorizeView>
-        <NotAuthorized>
+<AuthorizeView>
+    <NotAuthorized>
         <NavLink href="/account/login"><div>Login</div></NavLink>
     </NotAuthorized>
     <Authorized>
+    <div class="d-flex justify-content-end mb-3">
+        <form action="/Account/Logout" method="post">
+            <AntiforgeryToken />
+            <input type="hidden" name="returnUrl" value="" />
+            <button type="submit" class="btn btn-outline-secondary">Log out</button>
+        </form>
+    </div>
+
     <div class="album-dashboard">
 
         <NavLink href="albums/create" class="dashboard-card create-card">
@@ -44,6 +54,8 @@
             </span>
         </NavLink>
 
+        @if (hasAlbums)
+        {
         <NavLink href="albums" class="dashboard-card view-card">
             <div class="dashboard-icon view-icon">
                 <svg viewBox="0 0 64 64" fill="none"
@@ -79,8 +91,20 @@
                 </svg>
             </span>
         </NavLink>
+        }
 
     </div>
 </Authorized>
 </AuthorizeView>
+
+@code {
+    private bool hasAlbums;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (authState.User.Identity?.IsAuthenticated == true)
+            hasAlbums = (await Catalog.ListAsync()).Count > 0;
+    }
+}
 
