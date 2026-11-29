@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Azure.Communication.Email;
+using Azure.Identity;
 using Microsoft.EntityFrameworkCore;
 using PhotoIt.Core.Services;
 using PhotoIt.Data;
@@ -12,6 +14,17 @@ using ImageMagick;
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration["CosmosdbConnection"]
     ?? throw new InvalidOperationException("Cosmos DB connection string 'CosmosdbConnection' not found. Configure Parameters:CosmosdbConnection in the AppHost user secrets.");
+var emailEndpoint = builder.Configuration["Email:Endpoint"];
+if (!Uri.TryCreate(emailEndpoint, UriKind.Absolute, out var emailEndpointUri) ||
+    emailEndpointUri.Scheme != Uri.UriSchemeHttps)
+{
+    throw new InvalidOperationException("Configure Email:Endpoint with the HTTPS endpoint of an Azure Communication Services resource.");
+}
+
+if (string.IsNullOrWhiteSpace(builder.Configuration["Email:Sender"]))
+{
+    throw new InvalidOperationException("Configure Email:Sender with a sender address from a verified Azure Communication Services domain.");
+}
 
 builder.Services.AddDbContextFactory<AlbumWebContext>(options =>
     options.UseCosmos(connectionString, "PhotoIt"));
@@ -80,7 +93,8 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddSignInManager()
     .AddDefaultTokenProviders();
 
-builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
+builder.Services.AddSingleton(new EmailClient(emailEndpointUri, new DefaultAzureCredential()));
+builder.Services.AddSingleton<IEmailSender<ApplicationUser>, AcsIdentityEmailSender>();
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
