@@ -22,8 +22,9 @@ param storageResourceGroupName string = 'rgVisionworker'
 @description('Blob container for photos.')
 param photoContainerName string = 'photos'
 
+@allowed(['F1', 'B1', 'P0v3'])
 @description('App Service plan SKU.')
-param appServiceSkuName string = 'B1'
+param appServiceSkuName string = 'F1'
 
 @description('Google OAuth client id. Leave empty to disable Google sign-in.')
 param googleClientId string = ''
@@ -76,15 +77,17 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
   }
 }
 
-resource plan 'Microsoft.Web/serverfarms@2023-12-01' = {
-  name: '${appName}-plan'
+resource plan 'Microsoft.Web/serverfarms@2025-03-01' = {
+  name: '${appName}-plan'  
   location: location
   kind: 'linux'
   sku: {
     name: appServiceSkuName
+     tier: appServiceSkuName == 'F1' ? 'Free' : null 
   }
   properties: {
     reserved: true
+    asyncScalingEnabled: false
   }
 }
 
