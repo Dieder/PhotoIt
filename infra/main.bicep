@@ -13,11 +13,11 @@ param appName string = 'photoit'
 @description('Existing Azure Cosmos DB account used by the app (must be in this resource group).')
 param cosmosAccountName string = 'photoitadmin'
 
-@description('Existing storage account that holds album photos.')
-param storageAccountName string = 'stvisionengine7632i5tmw'
+@description('Existing storage account that holds album photos; its resource group is set by storageResourceGroupName.')
+param storageAccountName string = 'saaiagentsworkflow'
 
 @description('Resource group of the existing storage account.')
-param storageResourceGroupName string = 'rgVisionworker'
+param storageResourceGroupName string = 'cloud-shell-storage-westeurope'
 
 @description('Blob container for photos.')
 param photoContainerName string = 'photos'
