@@ -51,6 +51,7 @@ var webAppName = '${appName}-web-${suffix}'
 var photoStorageAccountName = 'photoit${uniqueString(resourceGroup().id)}'
 var appStorageAccountName = usePhotoStorage ? photoStorageAccountName : 'saaiagentsworkflow'
 var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+var acsEmailServiceOwnerRoleId = '09976791-48a7-449e-bb21-39d1a415f350'
 
 resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' existing = {
   name: cosmosAccountName
@@ -208,27 +209,14 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
   }
 }
 
-// Scope data access to PhotoIt's own account; no deployment is created in the shared storage resource group.
-resource photoStorageAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  scope: photoStorage
-  name: guid(photoStorage.id, webApp.name, blobContributorRoleId)
-  properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobContributorRoleId)
-    principalId: webApp.identity.principalId
-    principalType: 'ServicePrincipal'
-  }
-}
-
-module emailRole 'roles.bicep' = {
-  name: 'acs-email-role'
-  params: {
-    acsName: mail.outputs.acsName
-    principalId: webApp.identity.principalId
-  }
-}
-
 output webAppName string = webApp.name
 output webAppUrl string = 'https://${webApp.properties.defaultHostName}'
 output appInsightsName string = appInsights.name
 output photoStorageAccountName string = photoStorage.name
+output photoStorageAccountId string = photoStorage.id
 output photoContainerName string = photoContainer.name
+output appServicePrincipalId string = webApp.identity.principalId
+output storageBlobDataContributorRoleDefinitionId string = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobContributorRoleId)
+output acsName string = mail.outputs.acsName
+output acsResourceId string = mail.outputs.acsId
+output acsEmailServiceOwnerRoleDefinitionId string = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', acsEmailServiceOwnerRoleId)

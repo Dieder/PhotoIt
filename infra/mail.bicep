@@ -38,4 +38,5 @@ resource acs 'Microsoft.Communication/communicationServices@2023-03-31' = {
 
 output acsEndpoint string = 'https://${acs.properties.hostName}'
 output acsName string = acs.name
+output acsId string = acs.id
 output senderAddress string = 'DoNotReply@${domain.properties.mailFromSenderDomain}'

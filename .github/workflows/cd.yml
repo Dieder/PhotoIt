@@ -45,7 +45,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      # Creates or updates the App Service, App Insights and storage role assignment (idempotent).
+      # Creates or updates app resources; Azure admin pre-provisions RBAC grants separately.
       - name: Provision infrastructure
         id: provision
         env:
@@ -84,7 +84,22 @@ jobs:
           echo "webAppName=$(echo "$outputs" | jq -r .webAppName.value)" >> "$GITHUB_OUTPUT"
           echo "webAppUrl=$(echo "$outputs" | jq -r .webAppUrl.value)" >> "$GITHUB_OUTPUT"
           echo "photoStorageAccountName=$(echo "$outputs" | jq -r .photoStorageAccountName.value)" >> "$GITHUB_OUTPUT"
-          echo "PhotoIt storage account: $(echo "$outputs" | jq -r .photoStorageAccountName.value)" >> "$GITHUB_STEP_SUMMARY"
+          echo "photoStorageAccountId=$(echo "$outputs" | jq -r .photoStorageAccountId.value)" >> "$GITHUB_OUTPUT"
+          echo "appServicePrincipalId=$(echo "$outputs" | jq -r .appServicePrincipalId.value)" >> "$GITHUB_OUTPUT"
+          echo "storageBlobDataContributorRoleDefinitionId=$(echo "$outputs" | jq -r .storageBlobDataContributorRoleDefinitionId.value)" >> "$GITHUB_OUTPUT"
+          echo "acsName=$(echo "$outputs" | jq -r .acsName.value)" >> "$GITHUB_OUTPUT"
+          echo "acsResourceId=$(echo "$outputs" | jq -r .acsResourceId.value)" >> "$GITHUB_OUTPUT"
+          echo "acsEmailServiceOwnerRoleDefinitionId=$(echo "$outputs" | jq -r .acsEmailServiceOwnerRoleDefinitionId.value)" >> "$GITHUB_OUTPUT"
+          {
+            echo "## One-time Azure RBAC prerequisites (administrator action)"
+            echo "- Photo storage account name: $(echo "$outputs" | jq -r .photoStorageAccountName.value)"
+            echo "- Photo storage account resource ID: $(echo "$outputs" | jq -r .photoStorageAccountId.value)"
+            echo "- App Service principal ID: $(echo "$outputs" | jq -r .appServicePrincipalId.value)"
+            echo "- Storage Blob Data Contributor role definition ID: $(echo "$outputs" | jq -r .storageBlobDataContributorRoleDefinitionId.value)"
+            echo "- ACS name: $(echo "$outputs" | jq -r .acsName.value)"
+            echo "- ACS resource ID: $(echo "$outputs" | jq -r .acsResourceId.value)"
+            echo "- Communication and Email Service Owner role definition ID: $(echo "$outputs" | jq -r .acsEmailServiceOwnerRoleDefinitionId.value)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Deploy to App Service
         uses: azure/webapps-deploy@v3
