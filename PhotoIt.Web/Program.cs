@@ -98,7 +98,8 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddEntityFrameworkStores<AlbumWebContext>()
     .AddUserStore<CosmosIdentityUserStore>()
     .AddSignInManager()
-    .AddDefaultTokenProviders();
+    .AddDefaultTokenProviders()
+    .AddPhotoItPasswordResetTokenProvider();
 
 builder.Services.AddSingleton(new EmailClient(emailEndpointUri, new DefaultAzureCredential()));
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>, AcsIdentityEmailSender>();
