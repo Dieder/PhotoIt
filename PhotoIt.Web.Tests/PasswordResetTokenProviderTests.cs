@@ -25,6 +25,7 @@ public class PasswordResetTokenProviderTests
 
         Assert.Equal(PasswordResetTokenProvider.ProviderName, tokenOptions.PasswordResetTokenProvider);
         Assert.Equal("Default", tokenOptions.EmailConfirmationTokenProvider);
+        Assert.Equal("PhotoItPasswordResetTokenProvider", resetOptions.Name);
         Assert.Equal(TimeSpan.FromHours(1), resetOptions.TokenLifespan);
         Assert.Equal(TimeSpan.FromDays(1), defaultOptions.TokenLifespan);
     }

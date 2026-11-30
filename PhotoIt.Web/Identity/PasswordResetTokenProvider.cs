@@ -30,7 +30,10 @@ public static class PasswordResetTokenProviderIdentityBuilderExtensions
         builder.Services.Configure<IdentityOptions>(options =>
             options.Tokens.PasswordResetTokenProvider = PasswordResetTokenProvider.ProviderName);
         builder.Services.Configure<PasswordResetTokenProviderOptions>(options =>
-            options.TokenLifespan = TimeSpan.FromHours(1));
+1        {
+            options.Name = "PhotoItPasswordResetTokenProvider";
+            options.TokenLifespan = TimeSpan.FromHours(1);
+        });
 
         return builder.AddTokenProvider<PasswordResetTokenProvider>(PasswordResetTokenProvider.ProviderName);
     }
