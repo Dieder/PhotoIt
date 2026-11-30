@@ -82,6 +82,7 @@ The web app reads settings from `PhotoIt.Web/appsettings.json`, environment vari
 | `VisionEngine:PollIntervalSeconds`, `TimeoutSeconds` | No | Status polling interval (default 3) and maximum wait for an edit (default 300). |
 | `Email:Endpoint` | Yes | HTTPS endpoint of the Azure Communication Services resource. |
 | `Email:Sender` | Yes | Sender address from the linked, verified Azure Communication Services Email domain. |
+| `AdminBootstrap:UserId` | No | Optional ASP.NET Core Identity user ID to assign the Administrator role to at startup. Set it only after the account has registered and confirmed its email; remove the setting after the role has been assigned. This is an account identifier, not a password or credential. |
 
 For local development, configure `AzureStorage:AccountName` with a PhotoIt-owned account in user secrets or environment variables; the checked-in defaults intentionally do not select the shared source account. Also set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity needs the Communication and Email Service Owner role on the ACS resource:
 
@@ -93,6 +94,8 @@ dotnet user-secrets set "AzureStorage:AccountName" "<photoit-storage-account>" -
 dotnet user-secrets set "Email:Endpoint" "https://<acs-resource>.communication.azure.com" --project PhotoIt.Web\PhotoIt.Web.csproj
 dotnet user-secrets set "Email:Sender" "DoNotReply@<verified-domain>" --project PhotoIt.Web\PhotoIt.Web.csproj
 ```
+
+To bootstrap the first administrator, register and confirm the account, then set `AdminBootstrap:UserId` to that account's Identity user ID using local user secrets or protected deployment configuration. The app creates the `Administrator` role and assigns it to that account at startup; remove the setting once assignment succeeds. No administrator password or credentials are stored in the application configuration.
 
 ### AI photo editing
 
