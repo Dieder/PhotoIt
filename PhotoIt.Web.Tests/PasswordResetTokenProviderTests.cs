@@ -29,4 +29,20 @@ public class PasswordResetTokenProviderTests
         Assert.Equal(TimeSpan.FromHours(1), resetOptions.TokenLifespan);
         Assert.Equal(TimeSpan.FromDays(1), defaultOptions.TokenLifespan);
     }
+
+    [Fact]
+    public void Registration_RequiresConfiguredPasswordComplexity()
+    {
+        var services = new ServiceCollection();
+        services.AddIdentityCore<ApplicationUser>(ApplicationIdentityOptions.Configure);
+
+        using var provider = services.BuildServiceProvider();
+        var passwordOptions = provider.GetRequiredService<IOptions<IdentityOptions>>().Value.Password;
+
+        Assert.Equal(8, passwordOptions.RequiredLength);
+        Assert.True(passwordOptions.RequireUppercase);
+        Assert.True(passwordOptions.RequireLowercase);
+        Assert.True(passwordOptions.RequireDigit);
+        Assert.True(passwordOptions.RequireNonAlphanumeric);
+    }
 }

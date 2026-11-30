@@ -89,11 +89,7 @@ builder.Services.AddAuthentication(options =>
     })
     .AddIdentityCookies();
 
-builder.Services.AddIdentityCore<ApplicationUser>(options =>
-    {
-        options.SignIn.RequireConfirmedAccount = true;
-        options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
-    })
+builder.Services.AddIdentityCore<ApplicationUser>(ApplicationIdentityOptions.Configure)
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<AlbumWebContext>()
     .AddUserStore<CosmosIdentityUserStore>()
@@ -215,3 +211,17 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+public static class ApplicationIdentityOptions
+{
+    public static void Configure(IdentityOptions options)
+    {
+        options.SignIn.RequireConfirmedAccount = true;
+        options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
+        options.Password.RequiredLength = 8;
+        options.Password.RequireUppercase = true;
+        options.Password.RequireLowercase = true;
+        options.Password.RequireDigit = true;
+        options.Password.RequireNonAlphanumeric = true;
+    }
+}

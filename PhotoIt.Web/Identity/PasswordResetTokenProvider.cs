@@ -5,7 +5,9 @@ using PhotoIt.Web.Data;
 
 namespace PhotoIt.Web.Identity;
 
-public sealed class PasswordResetTokenProviderOptions : DataProtectionTokenProviderOptions;
+public sealed class PasswordResetTokenProviderOptions : DataProtectionTokenProviderOptions
+{
+}
 
 public sealed class PasswordResetTokenProvider : DataProtectorTokenProvider<ApplicationUser>
 {
@@ -30,7 +32,7 @@ public static class PasswordResetTokenProviderIdentityBuilderExtensions
         builder.Services.Configure<IdentityOptions>(options =>
             options.Tokens.PasswordResetTokenProvider = PasswordResetTokenProvider.ProviderName);
         builder.Services.Configure<PasswordResetTokenProviderOptions>(options =>
-1        {
+        {
             options.Name = "PhotoItPasswordResetTokenProvider";
             options.TokenLifespan = TimeSpan.FromHours(1);
         });

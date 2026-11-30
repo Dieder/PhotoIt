@@ -1,0 +1,152 @@
+.external-register-page {
+    display: grid;
+    min-height: 100vh;
+    place-items: center;
+    padding: clamp(1.25rem, 4vw, 3rem);
+    color: #17212b;
+    background:
+        radial-gradient(ellipse at 10% 92%, rgb(28 84 89 / 10%), transparent 42%),
+        radial-gradient(ellipse at 92% 8%, rgb(154 112 55 / 9%), transparent 34%),
+        #f7f8f7;
+}
+
+.external-register-card {
+    width: min(100%, 34rem);
+    padding: clamp(1.6rem, 4vw, 2.7rem);
+    border: 1px solid #e8e9e6;
+    border-radius: 1.15rem;
+    background: #fff;
+    box-shadow: 0 1.5rem 4rem rgb(24 39 48 / 9%);
+}
+
+.external-register-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: .7rem;
+    margin-bottom: 1.8rem;
+    color: #17212b;
+    font-size: 1.1rem;
+    font-weight: 700;
+    letter-spacing: -.025em;
+    text-decoration: none;
+}
+
+.external-register-brand img {
+    display: block;
+    width: 2.8rem;
+    height: 2.8rem;
+    border-radius: .65rem;
+    object-fit: cover;
+    box-shadow: 0 .45rem 1rem rgb(24 39 48 / 14%);
+}
+
+.external-register-heading {
+    margin-bottom: 1.5rem;
+}
+
+.external-register-eyebrow {
+    margin: 0 0 .45rem;
+    color: #9a7037;
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .16em;
+}
+
+.external-register-heading h1 {
+    margin: 0;
+    color: #17212b;
+    font-size: 2rem;
+    font-weight: 650;
+    letter-spacing: -.035em;
+}
+
+.external-register-heading > p:not(.external-register-eyebrow) {
+    margin: .4rem 0 0;
+    color: #66717a;
+}
+
+.external-register-description {
+    max-width: 29rem;
+    margin-top: .8rem !important;
+    line-height: 1.6;
+}
+
+.external-register-field {
+    margin-bottom: 1.1rem;
+}
+
+.external-register-field .form-label {
+    margin-bottom: .45rem;
+    color: #26333c;
+    font-size: .9rem;
+    font-weight: 600;
+}
+
+.external-register-field .form-label span {
+    color: #78838a;
+    font-size: .82rem;
+    font-weight: 400;
+}
+
+.external-register-input {
+    min-height: 3.1rem;
+    border-color: #d9dedf;
+    border-radius: .55rem;
+    background-color: #fff;
+}
+
+.external-register-input:focus,
+.external-register-submit:focus-visible,
+.external-register-card ::deep .login-provider-button:focus-visible {
+    outline: 3px solid rgb(191 150 82 / 42%);
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
+.external-register-submit {
+    min-height: 3.2rem;
+    border: 0;
+    border-radius: .58rem;
+    background: #9a7037;
+    font-size: 1rem;
+    font-weight: 650;
+}
+
+.external-register-submit:hover {
+    background: #805c2e;
+}
+
+.external-register-signin {
+    margin: 1.35rem 0 0;
+    padding-top: 1.15rem;
+    border-top: 1px solid #eceeeb;
+    color: #68737a;
+    font-size: .88rem;
+    text-align: center;
+}
+
+.external-register-signin a {
+    margin-left: .2rem;
+    color: #69502c;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.external-register-signin a:hover {
+    color: #392b18;
+    text-decoration: underline;
+}
+
+.external-register-validation:empty {
+    display: none;
+}
+
+.external-register-card ::deep .alert {
+    margin-bottom: 1rem;
+}
+
+@media (max-width: 420px) {
+    .external-register-card {
+        padding: 1.45rem 1.2rem;
+    }
+}
