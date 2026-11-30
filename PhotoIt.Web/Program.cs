@@ -8,6 +8,7 @@ using PhotoIt.Data;
 using PhotoIt.Web.Components;
 using PhotoIt.Web.Components.Account;
 using PhotoIt.Web.Data;
+using PhotoIt.Web.Identity;
 using Microsoft.Extensions.Http;
 using ImageMagick;
 
@@ -72,8 +73,10 @@ builder.Services.AddAuthentication()
     });
 
 builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<IdentityRedirectManager>();
+builder.Services.AddScoped<AdminRoleBootstrapper>();
 
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
 
@@ -89,6 +92,7 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
         options.SignIn.RequireConfirmedAccount = true;
         options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
     })
+    .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<AlbumWebContext>()
     .AddSignInManager()
     .AddDefaultTokenProviders();
@@ -105,6 +109,9 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.UseAntiforgery();
 
@@ -198,6 +205,9 @@ using (var scope = app.Services.CreateScope())
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AlbumWebContext>>();
     await using var db = await dbFactory.CreateDbContextAsync();
     await db.Database.EnsureCreatedAsync();
+
+    var adminRoleBootstrapper = scope.ServiceProvider.GetRequiredService<AdminRoleBootstrapper>();
+    await adminRoleBootstrapper.EnsureAdministratorRoleAsync(app.Configuration["AdminBootstrap:UserId"]);
 }
 
 app.Run();

@@ -1,0 +1,10 @@
+@page "/admin"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Administrator")]
+
+@using Microsoft.AspNetCore.Authorization
+
+<PageTitle>Administration</PageTitle>
+
+<h1>Administration</h1>
+<p>Administrator access is enabled. Administration tools will be added in a later phase.</p>
