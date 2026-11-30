@@ -28,7 +28,7 @@ The web app stores Identity, albums, photo metadata, and layouts in Azure Cosmos
 
 ## Deploying to Azure
 
-`infra/main.bicep` creates a Linux App Service plan and web app (system-assigned managed identity, .NET 10, WebSockets on), a Log Analytics workspace, workspace-based Application Insights, and Azure Communication Services Email resources. It reuses the existing Cosmos DB account `photoitadmin` (same resource group as the deployment) and the existing storage account `saaiagentsworkflow` in `cloud-shell-storage-westeurope`, granting the web app **Storage Blob Data Contributor** on it. The web app's managed identity receives the Communication and Email Service Owner role on the ACS resource. The web app receives `Email__Endpoint` and `Email__Sender` alongside its existing `CosmosdbConnection`, `AzureStorage__*`, and `APPLICATIONINSIGHTS_CONNECTION_STRING` app settings. The included Azure-managed sender domain is intended for development and testing; configure a verified custom domain for production.
+`infra/main.bicep` creates a Linux App Service plan and web app (system-assigned managed identity, .NET 10, WebSockets on), a Log Analytics workspace, workspace-based Application Insights, Azure Communication Services Email resources, and a PhotoIt-owned StorageV2 account with a private `photos` container in the `photoIt` resource group. The web app identity receives **Storage Blob Data Contributor** only on that new storage account. Cosmos DB account `photoitadmin` is reused in the deployment resource group. The web app identity receives the Communication and Email Service Owner role on the ACS resource. The CD workflow defaults `PHOTO_STORAGE_CUTOVER` to `false`: it first provisions the new account while leaving the app on its existing storage setting so the approved data copy can happen before cutover. Set the Production environment variable to `true` only after the migration verification succeeds; subsequent CD runs keep the app on PhotoIt storage. The workflow no longer deploys into `cloud-shell-storage-westeurope`. The web app receives `Email__Endpoint` and `Email__Sender` alongside `CosmosdbConnection`, `AzureStorage__*`, and `APPLICATIONINSIGHTS_CONNECTION_STRING`. The included Azure-managed sender domain is intended for development and testing; configure a verified custom domain for production.
 
 ```powershell
 az deployment group create -g photoIt --template-file infra\main.bicep `
@@ -37,6 +37,25 @@ dotnet publish PhotoIt.Web -c Release -o publish
 Compress-Archive publish\* publish.zip -Force
 az webapp deploy -g photoIt -n <webAppName output> --src-path publish.zip --type zip
 ```
+
+### Photo storage provisioning and one-time migration
+
+The first successful CD deployment with `PHOTO_STORAGE_CUTOVER` unset or `false` creates the PhotoIt storage account/container and grants the App Service managed identity Blob Data Contributor at the new account scope. It leaves the running app configured for the old shared account during migration. The new account name is emitted as the `photoStorageAccountName` deployment output. This change requires write permissions only in the `photoIt` application resource group; it does not create a deployment or role assignment in `cloud-shell-storage-westeurope`.
+
+Before migration, confirm the Production environment variable `PHOTO_STORAGE_CUTOVER` is `false`, capture the new account name from the deployment output, and schedule a write freeze for album photo operations. Pause uploads, edits, deletes, and any background photo writes for the copy and final verification; Cosmos DB photo metadata is not migrated or rewritten. The blob names remain unchanged, so existing Cosmos metadata continues to resolve photos after the app points at the new account.
+
+The operator running the migration needs `Storage Blob Data Reader` on the source `saaiagentsworkflow` account/container and at least `Storage Blob Data Reader` on the destination for dry-run; `Storage Blob Data Contributor` on the destination is needed for execution. Authenticate with `DefaultAzureCredential` (for example, an authorized Azure CLI sign-in). Do not grant the web app identity access to the shared source account. Restore the .NET dependencies before running:
+
+```powershell
+dotnet run --project infra\PhotoIt.StorageMigration -- --destination-account <photoStorageAccountName>
+dotnet run --project infra\PhotoIt.StorageMigration -- --destination-account <photoStorageAccountName> --execute
+```
+
+The first command is read-only and is the default behavior. Review its aggregate counts before running the second command. The tool is fixed to source `saaiagentsworkflow` / container `photos`, lists only blob names beginning exactly with `ALBUM-`, refuses to overwrite conflicting destination blobs, preserves names, content headers, user metadata, and blob tags, then verifies counts and properties (and SHA-256 content where the source has no stored content hash). It does not create the destination container, print individual blob names, alter the source, or delete anything. A cancelled/failed run may leave completed copies at the destination; re-running is safe only when existing matching blobs verify and there are no unrelated destination `ALBUM-*` blobs. Verification reads blob content and may incur storage transaction/transfer charges.
+
+After the execute run reports verification passed, run the dry-run again and confirm the source count equals the destination count and `Blobs to copy` is zero. Only then set the Production environment variable `PHOTO_STORAGE_CUTOVER=true` and run the CD workflow to switch the app settings. Smoke-test album listing, photo thumbnails/content, and an upload before ending the write freeze. Keep the shared source account and all its data untouched.
+
+Rollback before any writes land in the new account is to set `PHOTO_STORAGE_CUTOVER=false` and redeploy; the source remains intact. After new writes begin, do not simply switch back: first pause writes and reconcile any new/changed PhotoIt blobs with a separately reviewed, prefix-scoped reverse copy, verify it, and only then switch back. Never delete source or destination blobs as part of rollback.
 
 ## Requirements
 
@@ -53,7 +72,7 @@ The web app reads settings from `PhotoIt.Web/appsettings.json`, environment vari
 | --- | --- | --- |
 | `Parameters:CosmosdbConnection` | Yes for AppHost | Cosmos DB connection string. AppHost passes this secret to the web app as `CosmosdbConnection`; the database name is `PhotoIt`. |
 | `CosmosdbConnection` | Yes when running `PhotoIt.Web` directly | Cosmos DB connection string used by Identity and all catalog data. |
-| `AzureStorage:AccountName` | Yes, unless derived from `AccountUri` | Azure Storage account name. |
+| `AzureStorage:AccountName` | Yes, unless derived from `AccountUri` | Azure Storage account name. Configure it for local development; checked-in settings intentionally do not point to the shared source account. |
 | `AzureStorage:AccountUri` | No | Blob service URI; if omitted, it is built from the account name. The account name can also be derived from this URI. |
 | `AzureStorage:ContainerName` | No | Blob container for photos. Defaults to `photos`. |
 | `photostorageaccountkey` | No | Optional root-level configuration value for a storage account key. If omitted, the app uses `DefaultAzureCredential` (for example, an Azure CLI login in development or a managed identity when deployed). Prefer identity-based access where possible. |
@@ -64,7 +83,11 @@ The web app reads settings from `PhotoIt.Web/appsettings.json`, environment vari
 | `Email:Endpoint` | Yes | HTTPS endpoint of the Azure Communication Services resource. |
 | `Email:Sender` | Yes | Sender address from the linked, verified Azure Communication Services Email domain. |
 
-For local development, set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity also needs the Communication and Email Service Owner role on the ACS resource:
+For local development, configure `AzureStorage:AccountName` with a PhotoIt-owned account in user secrets or environment variables; the checked-in defaults intentionally do not select the shared source account. Also set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity needs the Communication and Email Service Owner role on the ACS resource:
+
+```powershell
+dotnet user-secrets set "AzureStorage:AccountName" "<photoit-storage-account>" --project PhotoIt.Web\PhotoIt.Web.csproj
+```
 
 ```powershell
 dotnet user-secrets set "Email:Endpoint" "https://<acs-resource>.communication.azure.com" --project PhotoIt.Web\PhotoIt.Web.csproj

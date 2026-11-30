@@ -51,6 +51,7 @@ jobs:
         env:
           AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
           AZURE_APP_SERVICE_SKU: ${{ vars.AZURE_APP_SERVICE_SKU }}
+          PHOTO_STORAGE_CUTOVER: ${{ vars.PHOTO_STORAGE_CUTOVER || 'false' }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE__CLIENT_SECRET }}
           VISIONENGINE_CLIENT_SECRET: ${{ secrets.VISIONENGINE__CLIENTSECRET }}
           VISIONENGINE_BASE_URL: ${{ secrets.VISIONENGINE__BASEURL }}
@@ -59,6 +60,10 @@ jobs:
           VISIONENGINE_TENANT_ID: ${{ vars.VISIONENGINE__TENANTID }}
           VISIONENGINE_CLIENT_ID: ${{ vars.VISIONENGINE__CLIENTID }}
         run: |
+          case "$PHOTO_STORAGE_CUTOVER" in
+            true|false) ;;
+            *) echo "PHOTO_STORAGE_CUTOVER must be true or false"; exit 1 ;;
+          esac
           extra=()
           [ -n "$AZURE_LOCATION" ] && extra+=(location="$AZURE_LOCATION")
           [ -n "$AZURE_APP_SERVICE_SKU" ] && extra+=(appServiceSkuName="$AZURE_APP_SERVICE_SKU")
@@ -67,6 +72,7 @@ jobs:
             --template-file infra/main.bicep \
             --parameters \
               "${extra[@]}" \
+              usePhotoStorage="$PHOTO_STORAGE_CUTOVER" \
               googleClientId="$GOOGLE_CLIENT_ID" \
               googleClientSecret="$GOOGLE_CLIENT_SECRET" \
               visionEngineBaseUrl="$VISIONENGINE_BASE_URL" \
@@ -77,6 +83,8 @@ jobs:
             --query properties.outputs -o json)
           echo "webAppName=$(echo "$outputs" | jq -r .webAppName.value)" >> "$GITHUB_OUTPUT"
           echo "webAppUrl=$(echo "$outputs" | jq -r .webAppUrl.value)" >> "$GITHUB_OUTPUT"
+          echo "photoStorageAccountName=$(echo "$outputs" | jq -r .photoStorageAccountName.value)" >> "$GITHUB_OUTPUT"
+          echo "PhotoIt storage account: $(echo "$outputs" | jq -r .photoStorageAccountName.value)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Deploy to App Service
         uses: azure/webapps-deploy@v3

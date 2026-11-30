@@ -13,11 +13,8 @@ param appName string = 'photoit'
 @description('Existing Azure Cosmos DB account used by the app (must be in this resource group).')
 param cosmosAccountName string = 'photoitadmin'
 
-@description('Existing storage account that holds album photos; its resource group is set by storageResourceGroupName.')
-param storageAccountName string = 'saaiagentsworkflow'
-
-@description('Resource group of the existing storage account.')
-param storageResourceGroupName string = 'cloud-shell-storage-westeurope'
+@description('Keep the app on the shared source account until the PhotoIt ALBUM-* blobs have been copied and verified.')
+param usePhotoStorage bool = false
 
 @description('Blob container for photos.')
 param photoContainerName string = 'photos'
@@ -51,9 +48,39 @@ param visionEngineClientSecret string = ''
 
 var suffix = uniqueString(resourceGroup().id)
 var webAppName = '${appName}-web-${suffix}'
+var photoStorageAccountName = 'photoit${uniqueString(resourceGroup().id)}'
+var appStorageAccountName = usePhotoStorage ? photoStorageAccountName : 'saaiagentsworkflow'
+var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
 resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' existing = {
   name: cosmosAccountName
+}
+
+resource photoStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: photoStorageAccountName
+  location: location
+  kind: 'StorageV2'
+  sku: {
+    name: 'Standard_LRS'
+  }
+  properties: {
+    supportsHttpsTrafficOnly: true
+    minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+  }
+}
+
+resource photoBlobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' existing = {
+  parent: photoStorage
+  name: 'default'
+}
+
+resource photoContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: photoBlobService
+  name: photoContainerName
+  properties: {
+    publicAccess: 'None'
+  }
 }
 
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
@@ -138,11 +165,11 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         }
         {
           name: 'AzureStorage__AccountName'
-          value: storageAccountName
+          value: appStorageAccountName
         }
         {
           name: 'AzureStorage__AccountUri'
-          value: 'https://${storageAccountName}.blob.${environment().suffixes.storage}/'
+          value: 'https://${appStorageAccountName}.blob.${environment().suffixes.storage}/'
         }
         {
           name: 'AzureStorage__ContainerName'
@@ -181,13 +208,14 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
   }
 }
 
-// The web app uses its managed identity (DefaultAzureCredential) to reach the existing storage account.
-module storageAccess 'storage-access.bicep' = {
-  name: 'storage-access'
-  scope: resourceGroup(storageResourceGroupName)
-  params: {
-    storageAccountName: storageAccountName
+// Scope data access to PhotoIt's own account; no deployment is created in the shared storage resource group.
+resource photoStorageAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: photoStorage
+  name: guid(photoStorage.id, webApp.name, blobContributorRoleId)
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobContributorRoleId)
     principalId: webApp.identity.principalId
+    principalType: 'ServicePrincipal'
   }
 }
 
@@ -202,3 +230,5 @@ module emailRole 'roles.bicep' = {
 output webAppName string = webApp.name
 output webAppUrl string = 'https://${webApp.properties.defaultHostName}'
 output appInsightsName string = appInsights.name
+output photoStorageAccountName string = photoStorage.name
+output photoContainerName string = photoContainer.name
