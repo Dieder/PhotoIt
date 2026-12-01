@@ -36,7 +36,6 @@ public sealed class AzurePhotoStorage
         }
 
         _container = _serviceClient.GetBlobContainerClient(options.ContainerName);
-        _container.CreateIfNotExists(PublicAccessType.None);
     }
 
     public async Task<IReadOnlyDictionary<string, Uri>> CreateUploadSasUrisAsync(
