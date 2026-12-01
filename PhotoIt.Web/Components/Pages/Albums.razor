@@ -78,7 +78,7 @@ else
                                                     title="@photo.OriginalFileName"
                                                     aria-label="Set @photo.OriginalFileName as the cover photo"
                                                     aria-pressed="@(coverPhotoIds.GetValueOrDefault(album.Id) == photo.Id)"
-                                                    disabled="@(savingCoverAlbumId == album.Id || uploadingCoverAlbumId == album.Id)"
+                                                    disabled="@(savingCoverAlbumId is not null || uploadingCoverAlbumId is not null)"
                                                     @onclick="() => SetCoverPhotoAsync(album, photo.Id)">
                                                 <img src="albums/@album.Id/photos/@photo.Id/thumbnail"
                                                      alt=""
@@ -93,12 +93,13 @@ else
                                 }
                                 <label class="form-label small mb-1" for="cover-upload-@album.Id">Upload one photo</label>
                                 <InputFile id="@($"cover-upload-{album.Id}")"
-                                           accept="image/*,.rw2,.arw"
-                                           disabled="@(savingCoverAlbumId == album.Id || uploadingCoverAlbumId == album.Id)"
+                                           accept="image/*,.rw2"
+                                           aria-busy="@(uploadingCoverAlbumId == album.Id)"
+                                           disabled="@(savingCoverAlbumId is not null || uploadingCoverAlbumId is not null)"
                                            OnChange="args => UploadCoverPhotoAsync(album, args)" />
                                 @if (uploadingCoverAlbumId == album.Id)
                                 {
-                                    <span class="small text-muted">Uploading cover photo...</span>
+                                    <PhotoBusyIndicator Busy="true" Status="Uploading cover photo…" ThumbnailUrls="@coverBusyThumbnails" />
                                 }
                                 @if (savingCoverAlbumId == album.Id)
                                 {
@@ -150,6 +151,7 @@ else
     private string? copiedAlbumId;
     private string? savingCoverAlbumId;
     private string? uploadingCoverAlbumId;
+    private IReadOnlyList<string> coverBusyThumbnails = [];
 
     private string GetThumbnailUrl(string albumId, string photoId) => $"/albums/{albumId}/photos/{photoId}/thumbnail";
 
@@ -199,7 +201,7 @@ else
 
     private async Task SetCoverPhotoAsync(Album album, string photoId)
     {
-        if (currentUserId != album.UserId ||
+        if (savingCoverAlbumId is not null || uploadingCoverAlbumId is not null || currentUserId != album.UserId ||
             !albumPhotos.TryGetValue(album.Id, out var photos) ||
             photos.All(photo => photo.Id != photoId))
             return;
@@ -231,7 +233,7 @@ else
 
     private async Task UploadCoverPhotoAsync(Album album, InputFileChangeEventArgs args)
     {
-        if (currentUserId != album.UserId)
+        if (currentUserId != album.UserId || savingCoverAlbumId is not null || uploadingCoverAlbumId is not null)
             return;
 
         var files = args.GetMultipleFiles(1);
@@ -257,13 +259,16 @@ else
         }
 
         uploadingCoverAlbumId = album.Id;
+        coverBusyThumbnails = PhotoBusyThumbnails.Select(album.Id, albumPhotos.GetValueOrDefault(album.Id, []));
         coverPhotoErrors.Remove(album.Id);
         string? uploadedBlobName = null;
         string? uploadedThumbnailBlobName = null;
         var photoPersisted = false;
         try
         {
-            await using var content = file.OpenReadStream(maxAllowedSize: PhotoUploadRules.MaxFileLength);
+            StateHasChanged();
+            await Task.Yield();
+            await using var content = file.OpenReadStream(maxAllowedSize: 100 * 1024 * 1024);
             using var memory = new MemoryStream();
             await content.CopyToAsync(memory);
             var sourceBytes = memory.ToArray();

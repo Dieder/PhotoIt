@@ -16,6 +16,7 @@ public sealed class PhotoEditService(
     private const int MaxDimension = 1024;
 
     public bool IsConfigured => client.IsConfigured;
+    public string? ConfigurationError => options.Value.ConfigurationError;
 
     public async Task<AlbumPhoto> RunAsync(
         string userId,
@@ -30,7 +31,10 @@ public sealed class PhotoEditService(
         using var activity = PhotoItTelemetry.ActivitySource.StartActivity("photo.edit");
         activity?.SetTag("photo.edit.operation", operation.ToString());
         if (!client.IsConfigured)
-            throw new PhotoEditException("AI photo editing is not configured.");
+        {
+            logger.LogWarning("AI photo edit was requested while VisionEngine configuration is invalid.");
+            throw new PhotoEditException(options.Value.ConfigurationError!);
+        }
 
         var promptError = PhotoEditRules.ValidatePrompt(prompt);
         if (promptError is not null)
@@ -65,18 +69,24 @@ public sealed class PhotoEditService(
         var inputs = new List<(string, string, byte[])>();
         foreach (var photo in references.Prepend(source))
             inputs.Add((photo.OriginalFileName, photo.ContentType, await ReadBlobAsync(photo.BlobName, ct)));
-        var inputReferences = await client.UploadInputsAsync(inputs, ct);
+        var inputReferences = await CallVisionEngineAsync(
+            () => client.UploadInputsAsync(inputs, ct),
+            albumId,
+            photoId);
 
         var (width, height) = FitDimensions(source.PixelWidth, source.PixelHeight);
         progress?.Invoke("Submitting task…");
-        var status = await client.SubmitAsync(new ImageTaskSubmission
-        {
-            Operation = operation,
-            Prompt = prompt.Trim(),
-            Inputs = inputReferences,
-            Width = width,
-            Height = height,
-        }, ct);
+        var status = await CallVisionEngineAsync(
+            () => client.SubmitAsync(new ImageTaskSubmission
+            {
+                Operation = operation,
+                Prompt = prompt.Trim(),
+                Inputs = inputReferences,
+                Width = width,
+                Height = height,
+            }, ct),
+            albumId,
+            photoId);
 
         var interval = TimeSpan.FromSeconds(Math.Max(1, options.Value.PollIntervalSeconds));
         var deadline = DateTimeOffset.UtcNow.AddSeconds(Math.Max(10, options.Value.TimeoutSeconds));
@@ -84,22 +94,48 @@ public sealed class PhotoEditService(
         {
             progress?.Invoke(status.State == ImageTaskState.Queued ? "Waiting in queue…" : "Editing photo…");
             if (DateTimeOffset.UtcNow > deadline)
+            {
+                logger.LogWarning("VisionEngine task {TaskId} exceeded the configured edit timeout.", status.TaskId);
                 throw new PhotoEditException("The AI edit took too long. Please try again.");
+            }
 
             await Task.Delay(interval, ct);
-            status = await client.GetStatusAsync(status.TaskId, ct)
-                ?? throw new PhotoEditException("The AI task was lost. Please try again.");
+            status = await CallVisionEngineAsync(
+                () => client.GetStatusAsync(status.TaskId, ct),
+                albumId,
+                photoId) ?? throw LogLostTask(status.TaskId);
         }
 
-        if (status.State != ImageTaskState.Processed || status.Outputs.Count == 0)
+        if (status.State != ImageTaskState.Processed)
         {
-            logger.LogWarning("VisionEngine task {TaskId} ended as {State}: {Reason}", status.TaskId, status.State, status.FailureReason);
+            logger.LogWarning("VisionEngine task {TaskId} ended as {State}.", status.TaskId, status.State);
             throw new PhotoEditException("The AI could not process this photo. Try a different prompt or operation.");
         }
 
+        if (status.Outputs.Count == 0)
+        {
+            logger.LogWarning("VisionEngine task {TaskId} completed without outputs.", status.TaskId);
+            throw new PhotoEditException("The AI edit completed without a result. Please try again.");
+        }
+
         progress?.Invoke("Saving result…");
-        var output = await client.DownloadOutputAsync(status.TaskId, 0, ct);
-        return await StorePendingAsync(album, source, operation, output.Content, output.ContentType, ct);
+        var output = await CallVisionEngineAsync(
+            () => client.DownloadOutputAsync(status.TaskId, 0, ct),
+            albumId,
+            photoId);
+        try
+        {
+            return await StorePendingAsync(album, source, operation, output.Content, output.ContentType, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Saving AI edit result failed at output persistence. AlbumId: {AlbumId}, PhotoId: {PhotoId}", albumId, photoId);
+            throw new PhotoEditException("The AI edit was generated but could not be saved. Please try again.");
+        }
     }
 
     public async Task DiscardAsync(string albumId, string pendingPhotoId, CancellationToken ct = default)
@@ -174,6 +210,32 @@ public sealed class PhotoEditService(
         using var memory = new MemoryStream();
         await content.CopyToAsync(memory, ct);
         return memory.ToArray();
+    }
+
+    private async Task<T> CallVisionEngineAsync<T>(Func<Task<T>> request, string albumId, string photoId)
+    {
+        try
+        {
+            return await request();
+        }
+        catch (VisionEngineException exception)
+        {
+            logger.LogWarning(
+                exception,
+                "VisionEngine request failed at {Stage} ({FailureKind}, HTTP {StatusCode}). AlbumId: {AlbumId}, PhotoId: {PhotoId}",
+                exception.Stage,
+                exception.Kind,
+                exception.StatusCode,
+                albumId,
+                photoId);
+            throw new PhotoEditException(exception.UserMessage);
+        }
+    }
+
+    private PhotoEditException LogLostTask(string taskId)
+    {
+        logger.LogWarning("VisionEngine task {TaskId} was not found during status polling.", taskId);
+        return new PhotoEditException("The AI task was lost. Please try again.");
     }
 
     internal static (int Width, int Height) FitDimensions(int? width, int? height)
