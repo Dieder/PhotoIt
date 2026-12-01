@@ -108,6 +108,8 @@ dotnet user-secrets set "Email:Sender" "DoNotReply@<verified-domain>" --project 
 
 To bootstrap the first administrator, register and confirm the account, then set `AdminBootstrap:UserId` to that account's Identity user ID using local user secrets or protected deployment configuration. The app creates the `Administrator` role and assigns it to that account at startup; remove the setting once assignment succeeds. No administrator password or credentials are stored in the application configuration.
 
+Administrators can lock and unlock other accounts in `/admin`, but cannot lock their own account. The current account's Lock action is disabled with an explanation, and the service rejects self-lock requests using the authenticated Identity user ID. Unlocking the current account remains permitted.
+
 ### AI photo editing
 
 Album owners can open **Edit with AI** from the photo manager, photo search, or the ✨ AI button on a layout slot. The editor page shows the original on the left and the result on the right. Choose a task (hover for an explanation), enter a prompt of up to 1024 characters, optionally pick reference photos from the album, and press **Run**. The result is stored as a hidden album photo until you **Accept** (it replaces the photo in the slot you opened the editor from, or becomes a new album photo when opened outside a layout) or **Decline** (it is deleted).
