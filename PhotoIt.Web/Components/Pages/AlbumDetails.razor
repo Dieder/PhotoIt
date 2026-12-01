@@ -213,6 +213,21 @@ else
             </div>
             @if (canEdit)
             {
+                <div class="mb-4">
+                    <label class="form-label" for="album-transition">Default page transition</label>
+                    <select id="album-transition" class="form-select" value="@album.DefaultPageTransition"
+                            disabled="@isSavingTransition" @onchange="SaveTransitionAsync">
+                        @foreach (var transition in Enum.GetValues<PageTransition>())
+                        {
+                            <option value="@transition">@PageTransitions.Label(transition)</option>
+                        }
+                    </select>
+                    <small class="text-muted">Pages can override this setting.</small>
+                    @if (transitionError is not null)
+                    {
+                        <div class="text-danger" role="alert">@transitionError</div>
+                    }
+                </div>
                 <details class="album-cover-picker mb-4">
                     <summary>Choose cover photo</summary>
                     @if (coverPhotos.Count > 0)
@@ -358,6 +373,8 @@ else
     private IReadOnlyList<AlbumPhoto> coverPhotos = [];
     private bool isSavingCover;
     private string? coverPhotoError;
+    private bool isSavingTransition;
+    private string? transitionError;
     private bool canEdit;
     private string? shareUrl;
     private bool shareCopied;
@@ -407,6 +424,43 @@ else
 
      private string GetMetadataValue(string fieldId) =>
         AlbumTypeCatalog.GetValue(album.Metadata, album.AlbumType, fieldId) ?? string.Empty;
+
+     private async Task SaveTransitionAsync(ChangeEventArgs args)
+     {
+         if (album is null || !canEdit || isSavingTransition)
+             return;
+         if (!Enum.TryParse<PageTransition>(args.Value?.ToString(), out var transition) || !Enum.IsDefined(transition))
+         {
+             transitionError = "Choose a valid page transition.";
+             return;
+         }
+
+         isSavingTransition = true;
+         transitionError = null;
+         try
+         {
+             var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+             var ownerId = CurrentUserHelper.GetUserId(auth.User);
+             if (string.IsNullOrWhiteSpace(ownerId))
+                 throw new UnauthorizedAccessException("The album owner is not signed in.");
+             var latest = await Catalog.GetOwnedAsync(ownerId, album.Id);
+             if (latest is null)
+                 throw new InvalidOperationException("The album is no longer available.");
+             latest.DefaultPageTransition = transition;
+             if (!await Catalog.UpdateAsync(latest))
+                 throw new InvalidOperationException("The album is no longer available.");
+             album.DefaultPageTransition = transition;
+         }
+         catch (Exception exception)
+         {
+             Logger.LogError(exception, "Could not save page transition. AlbumId: {AlbumId}", album.Id);
+             transitionError = "Could not save the page transition. Please try again.";
+         }
+         finally
+         {
+             isSavingTransition = false;
+         }
+     }
 
     private async Task SetCoverPhotoAsync(string photoId)
     {

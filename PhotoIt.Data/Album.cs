@@ -18,6 +18,7 @@ public class Album
     public bool ShowRouteOnCover { get; set; } = true;
     public bool UseChapterTitles { get; set; }
     public AlbumChapterMode DefaultChapterMode { get; set; } = AlbumChapterMode.ChapterOnly;
+    public PageTransition DefaultPageTransition { get; set; } = PageTransition.None;
     public List<AlbumChapter> Chapters { get; set; } = [];
 
     public string Intro { get; set; } = string.Empty;

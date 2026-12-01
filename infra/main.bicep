@@ -81,9 +81,23 @@ resource photoStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   }
 }
 
-resource photoBlobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' existing = {
+// Browser uploads PUT directly to Blob Storage with a backend-issued SAS from the app origin.
+resource photoBlobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
   parent: photoStorage
   name: 'default'
+  properties: {
+    cors: {
+      corsRules: [
+        {
+          allowedOrigins: ['https://${webApp.properties.defaultHostName}']
+          allowedMethods: ['PUT', 'OPTIONS']
+          allowedHeaders: ['content-type', 'x-ms-blob-type', 'x-ms-version']
+          exposedHeaders: ['x-ms-request-id', 'x-ms-version', 'etag']
+          maxAgeInSeconds: 3600
+        }
+      ]
+    }
+  }
 }
 
 resource photoContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {

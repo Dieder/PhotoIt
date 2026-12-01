@@ -1369,3 +1369,54 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+.viewer-preferences { position: relative; }
+.viewer-preferences summary { cursor: pointer; }
+.viewer-preferences-options {
+    position: absolute;
+    z-index: 20;
+    right: 0;
+    min-width: 220px;
+    padding: 1rem;
+    background: white;
+    color: #202b30;
+    box-shadow: 0 4px 18px #0003;
+    border-radius: .5rem;
+}
+.viewer-preferences-options label { display: block; margin-bottom: .5rem; }
+.viewer-preferences-options small { display: block; }
+.viewer-transition { --transition-direction: 1; --transition-origin: 75%; --transition-scale: .92; }
+.viewer-transition.transition-reverse { --transition-direction: -1; --transition-origin: 25%; --transition-scale: 1.08; }
+.viewer-transition.transition-Curtain { animation: viewer-curtain 360ms ease-out backwards; }
+.viewer-transition.transition-Circular { animation: viewer-circular 360ms ease-out backwards; }
+.viewer-transition.transition-InOut { animation: viewer-in-out 360ms ease-out backwards; }
+.viewer-transition.transition-MultiDirectional { animation: viewer-multi 360ms ease-out backwards; }
+.viewer-transition.transition-Sliding { animation: viewer-slide 360ms ease-out backwards; }
+.viewer-transition.transition-BasicPage { animation: viewer-page 360ms ease-out backwards; transform-origin: left center; }
+.viewer-transition.transition-BasicPage.transition-reverse { transform-origin: right center; }
+@keyframes viewer-curtain {
+    from { clip-path: inset(0 50%); opacity: .7; }
+    to { clip-path: inset(0); opacity: 1; }
+}
+@keyframes viewer-circular {
+    from { clip-path: circle(0% at var(--transition-origin) 50%); opacity: .7; }
+    to { clip-path: circle(120% at var(--transition-origin) 50%); opacity: 1; }
+}
+@keyframes viewer-in-out {
+    from { transform: scale(var(--transition-scale)); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
+@keyframes viewer-multi {
+    from { transform: translate(calc(var(--transition-direction) * 2rem), calc(var(--transition-direction) * 1.5rem)); opacity: 0; }
+    to { transform: translate(0, 0); opacity: 1; }
+}
+@keyframes viewer-slide {
+    from { transform: translateX(calc(var(--transition-direction) * 4rem)); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes viewer-page {
+    from { transform: perspective(1200px) rotateY(calc(var(--transition-direction) * -18deg)); opacity: 0; }
+    to { transform: perspective(1200px) rotateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .viewer-transition { animation: none !important; }
+}

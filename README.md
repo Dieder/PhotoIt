@@ -5,8 +5,10 @@ Photo It is a .NET 10 Blazor application for organizing travel photos into album
 ## Features
 
 - Create and edit albums with a name, description, and Markdown introduction.
-- Upload and manage album photos. Sony ARW files are converted to JPEG during upload; available EXIF metadata is retained in the JPEG and extracted from the original for the album catalog.
+- Upload and manage album photos. Sony ARW files are decoded at full resolution and converted to JPEG during upload; available camera, capture-date, and GPS EXIF is retained in the JPEG and extracted for the album catalog. Orientation is normalized and stored dimensions reflect the converted image; RAW pixel/preview offsets are not copied.
 - Design multi-page album layouts with a title/cover page, selectable page templates, and draggable photos; preview the result as a presentation.
+- Set an album's default page transition on its details page, and override it for each layout page (including explicitly choosing None). The outgoing page controls the next edge; backward navigation reverses that edge. Chapter layouts are viewed one page at a time.
+- Signed-in viewers can temporarily change feedback visibility and page transitions in Preferences. These choices last only for the current viewing session; system reduced-motion settings always suppress transitions.
 - Create a share link for an album layout so it can be viewed without signing in.
 - Signed-in shared-album viewers can leave one replaceable reaction per photo; visitors with the share link can read the guestbook, and signed-in viewers can add notes up to 500 characters.
 - Edit a trip route by entering places and transport types; place names are resolved using OpenStreetMap Nominatim.
@@ -105,6 +107,8 @@ dotnet user-secrets set "Email:Sender" "DoNotReply@<verified-domain>" --project 
 ```
 
 To bootstrap the first administrator, register and confirm the account, then set `AdminBootstrap:UserId` to that account's Identity user ID using local user secrets or protected deployment configuration. The app creates the `Administrator` role and assigns it to that account at startup; remove the setting once assignment succeeds. No administrator password or credentials are stored in the application configuration.
+
+Administrators can lock and unlock other accounts in `/admin`, but cannot lock their own account. The current account's Lock action is disabled with an explanation, and the service rejects self-lock requests using the authenticated Identity user ID. Unlocking the current account remains permitted.
 
 ### AI photo editing
 

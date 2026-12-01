@@ -93,8 +93,12 @@ else if (activeTab == "users")
                             else
                             {
                                 <button type="button" class="btn btn-sm btn-outline-danger me-1"
-                                        disabled="@busy"
+                                        disabled="@(busy || user.IsCurrentUser)"
                                         @onclick="() => LockUserAsync(user.Id)">Lock</button>
+                                @if (user.IsCurrentUser)
+                                {
+                                    <small class="text-muted">You cannot lock your own account.</small>
+                                }
                             }
                             @if (!user.EmailConfirmed)
                             {

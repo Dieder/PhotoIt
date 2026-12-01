@@ -286,7 +286,7 @@ else
                 bytes = converted.Bytes;
                 metadata.PixelWidth = converted.PixelWidth;
                 metadata.PixelHeight = converted.PixelHeight;
-                metadata.Dimensions ??= $"{converted.PixelWidth} x {converted.PixelHeight}";
+                metadata.Dimensions = $"{converted.PixelWidth} x {converted.PixelHeight}";
             }
 
             var storedFileName = PhotoUploadRules.GetStoredFileName(file.Name);
