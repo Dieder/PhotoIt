@@ -26,4 +26,7 @@ public class Album
 
     public string ShareSlug { get; set; } = string.Empty;
     public int ShareSeed { get; set; }
+    public bool IsHidden { get; set; }
+    public int ViewCount { get; set; }
+    public DateTime? LastViewedUtc { get; set; }
 }
