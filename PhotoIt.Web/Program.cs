@@ -44,6 +44,7 @@ builder.Services.AddSingleton<AlbumCatalog>();
 builder.Services.AddSingleton<AlbumFeedbackCatalog>();
 builder.Services.AddScoped<AlbumFeedbackService>();
 builder.Services.AddSingleton<PhotoThumbnailService>();
+builder.Services.AddSingleton<RawPhotoConverter>();
 
 builder.Services.AddHttpClient<NominatimClient>();
 builder.Services.Configure<PhotoIt.Web.VisionEngine.VisionEngineOptions>(

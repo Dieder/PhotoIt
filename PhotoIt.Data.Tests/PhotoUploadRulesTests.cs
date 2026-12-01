@@ -7,6 +7,8 @@ public sealed class PhotoUploadRulesTests
     [Theory]
     [InlineData("photo.jpg", "image/jpeg", ".jpg")]
     [InlineData("photo.RW2", "application/octet-stream", ".rw2")]
+    [InlineData("photo.ARW", "application/octet-stream", ".arw")]
+    [InlineData("photo.arw", "application/x-sony-arw", ".arw")]
     [InlineData("video.mp4", "video/mp4", ".mp4")]
     public void ValidateFile_AcceptsSupportedFormats(string fileName, string contentType, string expectedExtension)
     {
@@ -14,6 +16,31 @@ public sealed class PhotoUploadRulesTests
 
         Assert.Equal(expectedExtension, extension);
         Assert.NotEmpty(PhotoUploadRules.GetContentType(extension));
+    }
+
+    [Theory]
+    [InlineData("DSC0001.ARW", "DSC0001.jpg")]
+    [InlineData("DSC0001.arw", "DSC0001.jpg")]
+    [InlineData("DSC0001.JPG", "DSC0001.JPG")]
+    public void GetStoredFileName_UsesJpegNameOnlyForRawFiles(string fileName, string expected)
+    {
+        Assert.Equal(expected, PhotoUploadRules.GetStoredFileName(fileName));
+    }
+
+    [Fact]
+    public void GetStoredFileExtension_UsesJpegForArwAndPreservesJpeg()
+    {
+        Assert.Equal(".jpg", PhotoUploadRules.GetStoredFileExtension(".ARW"));
+        Assert.Equal(".jpeg", PhotoUploadRules.GetStoredFileExtension(".JPEG"));
+        Assert.Equal("image/jpeg", PhotoUploadRules.GetContentType(".jpg"));
+        Assert.Equal("application/octet-stream", PhotoUploadRules.GetContentType(".arw"));
+    }
+
+    [Fact]
+    public void ValidateFile_RejectsUnrelatedApplicationContentTypeForArw()
+    {
+        Assert.Throws<InvalidOperationException>(
+            () => PhotoUploadRules.ValidateFile("photo.arw", "application/pdf", 1024));
     }
 
     [Theory]
