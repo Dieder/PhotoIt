@@ -16,6 +16,15 @@ public sealed class AlbumCatalog
     {
         await using var db = _contextFactory.CreateDbContext();
         return await db.Set<Album>().AsNoTracking()
+            .Where(album => !album.IsHidden)
+            .OrderByDescending(album => album.UpdatedUtc)
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Album>> ListAllAsync(CancellationToken ct = default)
+    {
+        await using var db = _contextFactory.CreateDbContext();
+        return await db.Set<Album>().AsNoTracking()
             .OrderByDescending(album => album.UpdatedUtc)
             .ToListAsync(ct);
     }
@@ -43,7 +52,36 @@ public sealed class AlbumCatalog
 
         await using var db = _contextFactory.CreateDbContext();
         return await db.Set<Album>().AsNoTracking()
-            .FirstOrDefaultAsync(album => album.ShareSlug == normalizedSlug && album.ShareSeed == seed, ct);
+            .FirstOrDefaultAsync(album =>
+                !album.IsHidden &&
+                album.ShareSlug == normalizedSlug &&
+                album.ShareSeed == seed, ct);
+    }
+
+    public async Task<bool> RecordSharedLinkViewAsync(string albumId, CancellationToken ct = default)
+    {
+        await using var db = _contextFactory.CreateDbContext();
+        var album = await db.Set<Album>().FirstOrDefaultAsync(album => album.Id == albumId, ct);
+        if (album is null || album.IsHidden)
+            return false;
+
+        album.ViewCount++;
+        album.LastViewedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> SetHiddenAsync(string albumId, bool isHidden, CancellationToken ct = default)
+    {
+        await using var db = _contextFactory.CreateDbContext();
+        var album = await db.Set<Album>().FirstOrDefaultAsync(album => album.Id == albumId, ct);
+        if (album is null)
+            return false;
+
+        album.IsHidden = isHidden;
+        album.UpdatedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     public async Task EnsureShareLinkAsync(Album album, CancellationToken ct = default)

@@ -3,8 +3,308 @@
 @attribute [Authorize(Roles = "Administrator")]
 
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using PhotoIt.Web.Identity
+@inject AdminService AdminService
 
 <PageTitle>Administration</PageTitle>
 
-<h1>Administration</h1>
-<p>Administrator access is enabled. Administration tools will be added in a later phase.</p>
+<h1 class="mb-4">Administration</h1>
+
+@if (!string.IsNullOrWhiteSpace(statusMessage))
+{
+    <div class="alert @(statusSucceeded ? "alert-success" : "alert-danger")" role="status">@statusMessage</div>
+}
+
+<ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item">
+        <button type="button"
+                class="nav-link @(activeTab == "users" ? "active" : "")"
+                role="tab"
+                aria-selected="@(activeTab == "users")"
+                @onclick='() => activeTab = "users"'>Users (@users.Count)</button>
+    </li>
+    <li class="nav-item">
+        <button type="button"
+                class="nav-link @(activeTab == "albums" ? "active" : "")"
+                role="tab"
+                aria-selected="@(activeTab == "albums")"
+                @onclick='() => activeTab = "albums"'>Albums (@albums.Count)</button>
+    </li>
+</ul>
+
+@if (isLoading)
+{
+    <p role="status">Loading administration data...</p>
+}
+else if (activeTab == "users")
+{
+    <div class="mb-3">
+        <label class="form-label" for="user-search">Search users</label>
+        <input id="user-search" class="form-control" @bind="userSearch" @bind:event="oninput" placeholder="Username or email" />
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Username</th>
+                    <th>Email</th>
+                    <th>Registered</th>
+                    <th>Confirmed</th>
+                    <th>Status</th>
+                    <th>Owned albums</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var user in FilteredUsers)
+                {
+                    <tr>
+                        <td>@(user.UserName ?? "-")</td>
+                        <td>@(user.Email ?? "-")</td>
+                        <td>@user.RegisteredUtc.ToLocalTime().ToString("g")</td>
+                        <td>@(user.EmailConfirmed ? "Yes" : "No")</td>
+                        <td>
+                            <span class="badge @(user.IsLocked ? "text-bg-danger" : "text-bg-success")">
+                                @(user.IsLocked ? "Locked" : "Active")
+                            </span>
+                        </td>
+                        <td>
+                            @if (user.Albums.Count == 0)
+                            {
+                                <span class="text-muted">None</span>
+                            }
+                            else
+                            {
+                                @foreach (var album in user.Albums)
+                                {
+                                    <div>@album.Title (@album.PhotoCount photos)</div>
+                                }
+                            }
+                        </td>
+                        <td>
+                            @if (user.IsLocked)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-success me-1"
+                                        disabled="@busy"
+                                        @onclick="() => UnlockUserAsync(user.Id)">Unlock</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-danger me-1"
+                                        disabled="@busy"
+                                        @onclick="() => LockUserAsync(user.Id)">Lock</button>
+                            }
+                            @if (!user.EmailConfirmed)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        disabled="@busy"
+                                        @onclick="() => ConfirmUserAsync(user.Id)">Confirm</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+else
+{
+    <div class="row g-2 mb-3">
+        <div class="col-md-6">
+            <label class="form-label" for="album-search">Search albums</label>
+            <input id="album-search" class="form-control" @bind="albumSearch" @bind:event="oninput" placeholder="Title or owner" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="visibility-filter">Visibility</label>
+            <select id="visibility-filter" class="form-select" @bind="visibilityFilter">
+                <option value="all">All</option>
+                <option value="public">Public</option>
+                <option value="hidden">Hidden</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="album-sort">Sort</label>
+            <select id="album-sort" class="form-select" @bind="albumSort">
+                <option value="title">Title</option>
+                <option value="views">Most viewed</option>
+                <option value="recent">Recently created</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Owner</th>
+                    <th>Created</th>
+                    <th>Photos</th>
+                    <th>Visibility</th>
+                    <th>Shared-link views</th>
+                    <th>Last viewed</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var album in FilteredAlbums)
+                {
+                    <tr>
+                        <td>@album.Title</td>
+                        <td>
+                            <div>@(album.OwnerName ?? album.OwnerId)</div>
+                            @if (!string.IsNullOrWhiteSpace(album.OwnerEmail))
+                            {
+                                <small class="text-muted">@album.OwnerEmail</small>
+                            }
+                        </td>
+                        <td>@album.CreatedUtc.ToLocalTime().ToString("d")</td>
+                        <td>@album.PhotoCount</td>
+                        <td>
+                            <span class="badge @(album.IsHidden ? "text-bg-secondary" : "text-bg-success")">
+                                @(album.IsHidden ? "Hidden" : "Public")
+                            </span>
+                        </td>
+                        <td>@album.ViewCount</td>
+                        <td>@(album.LastViewedUtc?.ToLocalTime().ToString("g") ?? "-")</td>
+                        <td>
+                            @if (album.IsHidden)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-success"
+                                        disabled="@busy"
+                                        @onclick="() => SetAlbumHiddenAsync(album.Id, false)">Restore</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-secondary"
+                                        disabled="@busy"
+                                        @onclick="() => SetAlbumHiddenAsync(album.Id, true)">Hide</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<AdminUserSummary> users = [];
+    private IReadOnlyList<AdminAlbumSummary> albums = [];
+    private string activeTab = "users";
+    private string userSearch = "";
+    private string albumSearch = "";
+    private string visibilityFilter = "all";
+    private string albumSort = "title";
+    private bool isLoading = true;
+    private bool busy;
+    private bool statusSucceeded;
+    private string statusMessage = "";
+
+    private IEnumerable<AdminUserSummary> FilteredUsers =>
+        users.Where(user =>
+            string.IsNullOrWhiteSpace(userSearch) ||
+            (user.UserName?.Contains(userSearch, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (user.Email?.Contains(userSearch, StringComparison.OrdinalIgnoreCase) ?? false));
+
+    private IEnumerable<AdminAlbumSummary> FilteredAlbums
+    {
+        get
+        {
+            var filtered = albums.Where(album =>
+                (string.IsNullOrWhiteSpace(albumSearch) ||
+                 album.Title.Contains(albumSearch, StringComparison.OrdinalIgnoreCase) ||
+                 (album.OwnerName?.Contains(albumSearch, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                 (album.OwnerEmail?.Contains(albumSearch, StringComparison.OrdinalIgnoreCase) ?? false)) &&
+                (visibilityFilter == "all" ||
+                 (visibilityFilter == "hidden" && album.IsHidden) ||
+                 (visibilityFilter == "public" && !album.IsHidden)));
+
+            return albumSort switch
+            {
+                "views" => filtered.OrderByDescending(album => album.ViewCount).ThenBy(album => album.Title),
+                "recent" => filtered.OrderByDescending(album => album.CreatedUtc).ThenBy(album => album.Title),
+                _ => filtered.OrderBy(album => album.Title, StringComparer.OrdinalIgnoreCase)
+            };
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            users = await AdminService.ListUsersAsync();
+            albums = await AdminService.ListAlbumsAsync();
+        }
+        catch (Exception ex)
+        {
+            statusSucceeded = false;
+            statusMessage = $"Unable to load administration data: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LockUserAsync(string userId)
+    {
+        await RunUserActionAsync(() => AdminService.LockUserAsync(userId));
+    }
+
+    private async Task UnlockUserAsync(string userId)
+    {
+        await RunUserActionAsync(() => AdminService.UnlockUserAsync(userId));
+    }
+
+    private async Task ConfirmUserAsync(string userId)
+    {
+        await RunUserActionAsync(() => AdminService.ConfirmUserAsync(userId));
+    }
+
+    private async Task RunUserActionAsync(Func<Task<IdentityResult>> action)
+    {
+        busy = true;
+        try
+        {
+            var result = await action();
+            statusSucceeded = result.Succeeded;
+            statusMessage = result.Succeeded
+                ? "User updated."
+                : $"User update failed: {string.Join("; ", result.Errors.Select(error => error.Description))}";
+            if (result.Succeeded)
+                users = await AdminService.ListUsersAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task SetAlbumHiddenAsync(string albumId, bool isHidden)
+    {
+        busy = true;
+        try
+        {
+            var changed = await AdminService.SetAlbumHiddenAsync(albumId, isHidden);
+            statusSucceeded = changed;
+            statusMessage = changed
+                ? (isHidden ? "Album hidden." : "Album restored.")
+                : "Album could not be updated.";
+            if (changed)
+                albums = await AdminService.ListAlbumsAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
