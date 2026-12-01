@@ -44,6 +44,7 @@ else
                         type="button"
                         role="tab"
                         aria-selected="@(activeTab == "upload")"
+                        disabled="@isSavingChapter"
                         @onclick='() => SetActiveTab("upload")'>Upload</button>
             </li>
             <li class="nav-item" role="presentation">
@@ -58,7 +59,8 @@ else
         </ul>
         @if (activeTab == "upload")
         {
-        <div class="border rounded p-4 mb-4 bg-light">
+        <PhotoBusyIndicator Busy="@isUploading" Status="@uploadBusyStatus" ThumbnailUrls="@busyThumbnails" />
+        <div class="border rounded p-4 mb-4 bg-light" aria-busy="@isUploading">
             <label class="form-label" for="photo-upload">Upload photos and videos</label>
             <div class="photo-upload-dropzone" data-file-dropzone>
                 <input @ref="uploadInput"
@@ -87,7 +89,7 @@ else
                     @if (isUploading && !string.IsNullOrWhiteSpace(currentUploadFileName))
                     {
                         <div class="small text-truncate mb-2" title="@currentUploadFileName">
-                            Processing: @currentUploadFileName
+                            Uploading: @currentUploadFileName
                         </div>
                     }
                     <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@UploadPercent">
@@ -115,10 +117,10 @@ else
                     <div class="d-flex flex-wrap align-items-center gap-3">
                         <div class="form-check">
                             <input id="chapter-title-mode" class="form-check-input" type="checkbox"
-                                   checked="@album.UseChapterTitles" @onchange="SetChapterTitleModeAsync" />
+                                   checked="@album.UseChapterTitles" disabled="@isSavingChapter" @onchange="SetChapterTitleModeAsync" />
                             <label class="form-check-label" for="chapter-title-mode">Show chapter titles instead of dates</label>
                         </div>
-                        <button type="button" class="btn btn-primary" @onclick="StartNewChapter" disabled="@(photos.Count == 0)">Add chapter</button>
+                        <button type="button" class="btn btn-primary" @onclick="StartNewChapter" disabled="@(photos.Count == 0 || isSavingChapter)">Add chapter</button>
                     </div>
                 </div>
 
@@ -141,8 +143,8 @@ else
                                     <a class="btn btn-sm btn-outline-primary"
                                        href="/albums/@album.Id/layout/edit?chapterId=@chapter.Id">Manage pages</a>
                                 }
-                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => EditChapter(chapter)">Edit</button>
-                                <button type="button" class="btn btn-sm btn-outline-danger" aria-label="Delete chapter" @onclick="() => DeleteChapterAsync(chapter.Id)">×</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@isSavingChapter" @onclick="() => EditChapter(chapter)">Edit</button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" aria-label="Delete chapter" disabled="@isSavingChapter" @onclick="() => DeleteChapterAsync(chapter.Id)">×</button>
                             </div>
                         }
                     </div>
@@ -150,7 +152,9 @@ else
 
                 @if (isChapterEditorOpen)
                 {
-                <div class="border rounded p-3 bg-white">
+                <PhotoBusyIndicator Busy="@isSavingChapter" Status="Saving chapter…" ThumbnailUrls="@busyThumbnails" />
+                <div class="border rounded p-3 bg-white" aria-busy="@isSavingChapter">
+                    <fieldset disabled="@isSavingChapter">
                     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
                         <div>
                             @if (editingChapterId is not null)
@@ -272,6 +276,7 @@ else
                     {
                         <div class="alert alert-danger mt-3 mb-0" role="alert">@chapterError</div>
                     }
+                    </fieldset>
                 </div>
                 }
             </div>
@@ -297,6 +302,9 @@ else
     private IReadOnlyList<AlbumPhoto> photos = [];
     private string activeTab = "upload";
     private bool isUploading;
+    private bool isSavingChapter;
+    private IReadOnlyList<string> busyThumbnails = [];
+    private string uploadBusyStatus = "Uploading photos…";
     private bool exifRefreshStarted;
     private bool canEdit;
     private string? errorMessage;
@@ -458,6 +466,8 @@ else
     public Task UploadStarted(int total)
     {
         isUploading = true;
+        busyThumbnails = album is null ? [] : PhotoBusyThumbnails.Select(album.Id, photos);
+        uploadBusyStatus = "Uploading photos…";
         uploadTotal = total;
         uploadProgress = 0;
         currentUploadFileName = null;
@@ -487,9 +497,17 @@ else
     }
 
     [JSInvokable]
+    public Task UploadProcessing()
+    {
+        uploadBusyStatus = "Processing uploaded photos…";
+        uploadStatus = "Processing uploaded photos...";
+        currentUploadFileName = null;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
     public async Task UploadFinished(int uploadedCount, string[] failures)
     {
-        isUploading = false;
         currentUploadFileName = null;
         uploadProgress = Math.Min(uploadedCount, uploadTotal);
         uploadStatus = failures.Length == 0 ? "Completed" : $"Completed with {failures.Length} failed file(s)";
@@ -497,8 +515,15 @@ else
             ? null
             : string.Join(Environment.NewLine, failures.Take(3))
                 + (failures.Length > 3 ? $"{Environment.NewLine}And {failures.Length - 3} more." : string.Empty);
-        await LoadPhotosAsync();
-        await InvokeAsync(StateHasChanged);
+        try
+        {
+            await LoadPhotosAsync();
+        }
+        finally
+        {
+            isUploading = false;
+            await InvokeAsync(StateHasChanged);
+        }
     }
 
     [JSInvokable]
@@ -514,7 +539,7 @@ else
 
     private void SetActiveTab(string tab)
     {
-        if (!isUploading)
+        if (!isUploading && !isSavingChapter)
             activeTab = tab;
     }
 
@@ -525,7 +550,7 @@ else
 
     private async Task SetChapterTitleModeAsync(ChangeEventArgs args)
     {
-        if (album is null)
+        if (album is null || isSavingChapter)
             return;
 
         album.UseChapterTitles = args.Value is bool useTitles && useTitles;
@@ -535,6 +560,9 @@ else
 
     private Task SetChapterPhotoSelectedAsync(string photoId, ChangeEventArgs args)
     {
+        if (isSavingChapter)
+            return Task.CompletedTask;
+
         if (args.Value is bool selected && selected)
         {
             selectedChapterPhotoIds.Add(photoId);
@@ -559,11 +587,15 @@ else
 
     private void SetChapterThumbnail(string photoId)
     {
+        if (isSavingChapter)
+            return;
         chapterThumbnailPhotoId = photoId;
     }
 
     private void EditChapter(AlbumChapter chapter)
     {
+        if (isSavingChapter)
+            return;
         editingChapterId = chapter.Id;
         isChapterEditorOpen = true;
         chapterTitle = chapter.Title;
@@ -586,12 +618,33 @@ else
 
     private void StartNewChapter()
     {
-        CancelChapterEdit();
+        if (isSavingChapter)
+            return;
+        ResetChapterEditor();
         selectedChapterMode = album?.DefaultChapterMode ?? AlbumChapterMode.ChapterOnly;
         isChapterEditorOpen = true;
     }
 
     private async Task SaveChapterAsync()
+    {
+        if (album is null || isSavingChapter)
+            return;
+
+        isSavingChapter = true;
+        busyThumbnails = PhotoBusyThumbnails.Select(album.Id, photos);
+        try
+        {
+            StateHasChanged();
+            await Task.Yield();
+            await SaveChapterCoreAsync();
+        }
+        finally
+        {
+            isSavingChapter = false;
+        }
+    }
+
+    private async Task SaveChapterCoreAsync()
     {
         if (album is null)
             return;
@@ -688,12 +741,12 @@ else
             return;
         }
 
-        CancelChapterEdit();
+        ResetChapterEditor();
     }
 
     private async Task DeleteChapterAsync(string chapterId)
     {
-        if (album is null)
+        if (album is null || isSavingChapter)
             return;
 
         if (albumLayout?.Pages.Any(page => page.ChapterId == chapterId) == true)
@@ -724,6 +777,12 @@ else
     }
 
     private void CancelChapterEdit()
+    {
+        if (!isSavingChapter)
+            ResetChapterEditor();
+    }
+
+    private void ResetChapterEditor()
     {
         editingChapterId = null;
         isChapterEditorOpen = false;
