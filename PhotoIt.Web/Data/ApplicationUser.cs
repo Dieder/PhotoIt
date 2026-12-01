@@ -4,4 +4,5 @@ namespace PhotoIt.Web.Data;
 public class ApplicationUser : IdentityUser
 {
     public string? DisplayName { get; set; }
+    public DateTime RegisteredUtc { get; set; } = DateTime.UtcNow;
 }

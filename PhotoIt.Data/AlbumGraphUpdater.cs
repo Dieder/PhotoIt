@@ -18,6 +18,9 @@ internal static class AlbumGraphUpdater
         target.Intro = source.Intro;
         target.ShareSlug = source.ShareSlug;
         target.ShareSeed = source.ShareSeed;
+        target.IsHidden = source.IsHidden;
+        target.ViewCount = source.ViewCount;
+        target.LastViewedUtc = source.LastViewedUtc;
 
         CopyBackgroundFill(target.BackGroundFill, source.BackGroundFill);
         CopyTripGraph(target.TripGraph, source.TripGraph);

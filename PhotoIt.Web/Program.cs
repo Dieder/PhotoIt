@@ -79,6 +79,7 @@ builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AdminRoleBootstrapper>();
+builder.Services.AddScoped<AdminService>();
 
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
 

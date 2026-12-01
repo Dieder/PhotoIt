@@ -95,11 +95,7 @@ The web app reads settings from `PhotoIt.Web/appsettings.json`, environment vari
 | `LinkedIn:ClientSecret` | No | LinkedIn OAuth client secret. Configure as the App Service setting `LinkedIn__ClientSecret`; do not store it in tracked files. The callback path is `/signin-linkedin`; add `https://photoit-web-wzfqlkva36lny.azurewebsites.net/signin-linkedin` as the redirect URI in the LinkedIn developer portal. |
 | `AdminBootstrap:UserId` | No | Optional ASP.NET Core Identity user ID to assign the Administrator role to at startup. Set it only after the account has registered and confirmed its email; remove the setting after the role has been assigned. This is an account identifier, not a password or credential. |
 
-For local development, configure `AzureStorage:AccountName` with a PhotoIt-owned account in user secrets or environment variables; the checked-in defaults intentionally do not select the shared source account. Also set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity needs the Communication and Email Service Owner role on the ACS resource:
-
-```powershell
-dotnet user-secrets set "AzureStorage:AccountName" "<photoit-storage-account>" --project PhotoIt.Web\PhotoIt.Web.csproj
-```
+For local development, set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity also needs the Communication and Email Service Owner role on the ACS resource:
 
 ```powershell
 dotnet user-secrets set "Email:Endpoint" "https://<acs-resource>.communication.azure.com" --project PhotoIt.Web\PhotoIt.Web.csproj
