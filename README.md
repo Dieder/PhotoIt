@@ -8,6 +8,7 @@ Photo It is a .NET 10 Blazor application for organizing travel photos into album
 - Upload and manage album photos. Images are stored in Azure Blob Storage; the app extracts available EXIF metadata such as capture date, camera, and GPS coordinates.
 - Design multi-page album layouts with a title/cover page, selectable page templates, and draggable photos; preview the result as a presentation.
 - Create a share link for an album layout so it can be viewed without signing in.
+- Signed-in shared-album viewers can leave one replaceable reaction per photo; visitors with the share link can read the guestbook, and signed-in viewers can add notes up to 500 characters.
 - Edit a trip route by entering places and transport types; place names are resolved using OpenStreetMap Nominatim.
 - Use ASP.NET Core Identity for account and album-owner features.
 

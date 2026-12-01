@@ -35,6 +35,15 @@ public sealed class AlbumCatalog
         return await db.Set<Album>().AsNoTracking().FirstOrDefaultAsync(album => album.Id == id, ct);
     }
 
+    public async Task<Album?> GetOwnedAsync(string ownerId, string albumId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(albumId);
+        await using var db = _contextFactory.CreateDbContext();
+        return await db.Set<Album>().AsNoTracking()
+            .FirstOrDefaultAsync(album => album.UserId == ownerId && album.Id == albumId, ct);
+    }
+
     public async Task<string[]> PhotoIdsAsync(string albumId, CancellationToken ct = default)
     {
         await using var db = _contextFactory.CreateDbContext();

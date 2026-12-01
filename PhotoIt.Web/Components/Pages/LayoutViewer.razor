@@ -3,10 +3,14 @@
 @using PhotoIt.Web.Components.Layout
 @using PhotoIt.Data
 @using Markdig
+@using PhotoIt.Web.Feedback
+@using System.ComponentModel.DataAnnotations
 @inject IJSRuntime JS
 @inject AlbumCatalog Catalog
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthStateProvider
+@inject AlbumFeedbackService Feedback
+@inject ILogger<LayoutViewer> Logger
 @using PhotoIt.Web.Components
 
 <PageTitle>@(albumLayout?.Title ?? album?.Name ?? "Album")</PageTitle>
@@ -37,6 +41,10 @@ else
                 <span class="magazine-brand">PHOTOBOOK</span>
             }
             <div class="magazine-toolbar-actions">
+                @if (SharedLink && !isAuthenticated)
+                {
+                    <a class="magazine-edit-link" href="@GetSignInUrl()">Sign in to leave feedback</a>
+                }
                 <button type="button"
                         class="magazine-search-toggle"
                         aria-label="Search album photos"
@@ -93,7 +101,58 @@ else
                 </aside>
             }
             <div class="magazine-content">
-        @if (isPhotoSearchOpen)
+        @if (showGuestbook)
+        {
+            <section class="album-guestbook" aria-labelledby="guestbook-title">
+                <button type="button" class="magazine-text-button" @onclick="CloseGuestbook">← Back to album</button>
+                <p class="magazine-eyebrow">A note for the album</p>
+                <h1 id="guestbook-title">Guestbook</h1>
+                <p class="album-guestbook-intro">Leave a note about the moments in this album.</p>
+
+                @if (!string.IsNullOrWhiteSpace(guestbookError))
+                {
+                    <p class="album-feedback-error" role="alert">@guestbookError</p>
+                }
+                else if (guestbookNotes.Count == 0)
+                {
+                    <p class="album-guestbook-empty">No notes yet. Be the first to write one.</p>
+                }
+                else
+                {
+                    <ol class="album-guestbook-notes">
+                        @foreach (var note in guestbookNotes)
+                        {
+                            <li>
+                                <blockquote>@note.Text</blockquote>
+                                <p><strong>@note.AuthorDisplayName</strong> <time datetime="@note.CreatedUtc.ToString("O")">@note.CreatedUtc.ToLocalTime().ToString("d MMM yyyy")</time></p>
+                            </li>
+                        }
+                    </ol>
+                }
+
+                @if (isAuthenticated)
+                {
+                    <EditForm Model="@guestbookForm" OnValidSubmit="AddGuestbookNoteAsync" class="album-guestbook-form">
+                        <DataAnnotationsValidator />
+                        <label for="guestbook-note">Your note</label>
+                        <InputTextArea id="guestbook-note"
+                                       @bind-Value="guestbookForm.Text"
+                                       maxlength="@AlbumFeedbackCatalog.GuestbookMaximumLength"
+                                       aria-describedby="guestbook-note-help" />
+                        <small id="guestbook-note-help">Up to 500 characters.</small>
+                        <ValidationMessage For="@(() => guestbookForm.Text)" />
+                        <button type="submit" class="magazine-dark-button" disabled="@isSubmittingGuestbook">
+                            @(isSubmittingGuestbook ? "Saving..." : "Add note")
+                        </button>
+                    </EditForm>
+                }
+                else
+                {
+                    <p class="album-guestbook-signin">Sign in to add a note. <a href="@GetSignInUrl()">Sign in</a></p>
+                }
+            </section>
+        }
+        else if (isPhotoSearchOpen)
         {
             var searchResults = GetPhotoSearchResults();
             <section class="magazine-photo-search" role="search" aria-label="Search album photos">
@@ -217,6 +276,12 @@ else
                             </figure>
                         }
                     </div>
+                }
+                @if (SharedLink)
+                {
+                    <button type="button" class="magazine-dark-button album-guestbook-link" @onclick="OpenGuestbook">
+                        Open guestbook <span aria-hidden="true">→</span>
+                    </button>
                 }
             </section>
         }
@@ -366,6 +431,87 @@ else
             </div>
         }
 
+        @if (SharedLink && isAuthenticated && !showGuestbook && !isPhotoSearchOpen)
+        {
+            var feedbackPhotos = GetCurrentFeedbackPhotos();
+            if (feedbackPhotos.Count > 0)
+            {
+                <section class="album-feedback" aria-labelledby="album-feedback-title">
+                    <div class="album-feedback-heading">
+                        <div>
+                            <p class="magazine-eyebrow">From your guests</p>
+                            <h2 id="album-feedback-title">Photo feedback</h2>
+                        </div>
+                        <button type="button"
+                                class="magazine-text-button"
+                                aria-expanded="@showFeedback"
+                                aria-controls="album-feedback-content"
+                                @onclick="() => showFeedback = !showFeedback">
+                            @(showFeedback ? "Hide feedback" : "Show feedback")
+                        </button>
+                    </div>
+                    @if (showFeedback)
+                    {
+                        <div id="album-feedback-content" class="album-feedback-grid">
+                            @foreach (var photo in feedbackPhotos)
+                            {
+                                var photoSummary = GetPhotoFeedback(photo.Id);
+                                <article class="album-feedback-card" @key="photo.Id">
+                                    <div class="album-feedback-photo">
+                                        <img src="@GetPhotoThumbnailUrl(photo.Id)" alt="@photo.OriginalFileName" loading="lazy" />
+                                    </div>
+                                    <div class="album-feedback-details">
+                                        <h3>@photo.OriginalFileName</h3>
+                                        @if (photoSummary is not null && photoSummary.Reactions.Count > 0)
+                                        {
+                                            <ul class="album-reaction-summary">
+                                                @foreach (var reaction in photoSummary.Reactions)
+                                                {
+                                                    <li>
+                                                        <span>@reaction.Emoji @reaction.Title (@reaction.Count)</span>
+                                                        <span class="album-reactor-names">@string.Join(", ", reaction.ReactorNames)</span>
+                                                    </li>
+                                                }
+                                            </ul>
+                                        }
+                                        else
+                                        {
+                                            <p class="album-feedback-empty">No reactions yet.</p>
+                                        }
+                                        <div class="album-reaction-options" aria-label="Choose a reaction for this photo">
+                                            @foreach (var option in AlbumReactionCatalog.All)
+                                            {
+                                                var count = GetReactionCount(photoSummary, option.Id);
+                                                var selected = photoSummary?.SelectedReactionType == option.Id;
+                                                <button type="button"
+                                                        class="album-reaction-button @(selected ? "selected" : "")"
+                                                        aria-label="@($"{option.Emoji} {option.Title} — {option.Description}")"
+                                                        aria-pressed="@selected"
+                                                        title="@option.Description"
+                                                        disabled="@isSavingReaction"
+                                                        @onclick="() => ToggleReactionAsync(photo.Id, option.Id)">
+                                                    <span aria-hidden="true">@option.Emoji</span>
+                                                    <span>@option.Title</span>
+                                                    @if (count > 0)
+                                                    {
+                                                        <span class="album-reaction-count">@count</span>
+                                                    }
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(feedbackError))
+                    {
+                        <p class="album-feedback-error" role="alert">@feedbackError</p>
+                    }
+                </section>
+            }
+        }
+
         @if (routeMapOpen)
         {
             <div class="magazine-map-backdrop" role="presentation" @onclick="CloseRouteMap">
@@ -406,12 +552,17 @@ else
             </div>
         }
 
-        @if (currentViewIndex > 0 && currentViewIndex < totalPages && activeChapter is null)
+        @if (currentViewIndex > 0 && activeChapter is null && (currentViewIndex < totalPages || SharedLink))
         {
             <nav class="magazine-page-nav" aria-label="Album pages">
                 <button type="button" class="magazine-text-button" @onclick="PreviousPage">← Previous</button>
                 <span>@GetPageLabel()</span>
-                <button type="button" class="magazine-text-button" @onclick="NextPage" disabled="@(currentViewIndex >= totalPages - 1)">Next →</button>
+                @if (!showGuestbook)
+                {
+                    <button type="button" class="magazine-text-button" @onclick="NextPage">
+                        @(currentViewIndex >= totalPages - 1 ? "Guestbook →" : "Next →")
+                    </button>
+                }
             </nav>
         }
             </div>
@@ -425,6 +576,12 @@ else
 
     [Parameter]
     public bool SharedLink { get; set; }
+
+    [Parameter]
+    public string? ShareSlug { get; set; }
+
+    [Parameter]
+    public int ShareSeed { get; set; }
 
     private Album? album;
     private bool isLoading = true;
@@ -442,6 +599,17 @@ else
     private string? searchPreviewPhotoId;
     private bool routeMapOpen;
     private bool routeMapInitialized;
+    private bool isAuthenticated;
+    private bool showFeedback = true;
+    private bool showGuestbook;
+    private bool guestbookOpenedFromChapter;
+    private bool isSavingReaction;
+    private bool isSubmittingGuestbook;
+    private string? feedbackError;
+    private string? guestbookError;
+    private List<PhotoFeedbackView> photoFeedback = [];
+    private List<GuestbookNoteView> guestbookNotes = [];
+    private GuestbookInput guestbookForm = new();
     private DisplayChapter? activeChapter => chapters.FirstOrDefault(chapter => chapter.Id == activeChapterId);
     private AlbumPhoto? searchPreviewPhoto => photos.FirstOrDefault(photo => photo.Id == searchPreviewPhotoId);
     private AlbumTypeDefinition GetAlbumType() => AlbumTypeCatalog.Get(album?.AlbumType);
@@ -473,7 +641,27 @@ else
             UpdateCurrentContentPage();
 
             var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            isAuthenticated = authState.User.Identity?.IsAuthenticated == true;
             canEdit = CurrentUserHelper.GetUserId(authState.User) == album.UserId;
+
+            if (SharedLink)
+            {
+                try
+                {
+                    guestbookNotes = (await Feedback.GetGuestbookAsync(
+                        Id,
+                        ShareSlug ?? string.Empty,
+                        ShareSeed)).ToList();
+                }
+                catch (Exception exception)
+                {
+                    Logger.LogError(exception, "Could not load the shared album guestbook. AlbumId: {AlbumId}", Id);
+                    guestbookError = "The guestbook could not be loaded. Please try again later.";
+                }
+            }
+
+            if (SharedLink && isAuthenticated)
+                await LoadReactionsAsync(authState.User);
         }
         finally
         {
@@ -944,6 +1132,144 @@ else
         UpdateCurrentContentPage();
     }
 
+    private IReadOnlyList<AlbumPhoto> GetCurrentFeedbackPhotos()
+    {
+        if (activeChapter is not null)
+            return activeChapter.Photos
+                .Where(photo => !PhotoType.IsVideo(photo))
+                .DistinctBy(photo => photo.Id)
+                .ToArray();
+
+        if (currentViewIndex == 0
+            && !string.IsNullOrWhiteSpace(albumLayout?.CoverPhotoId)
+            && photoLookup.TryGetValue(albumLayout.CoverPhotoId, out var coverPhoto)
+            && !PhotoType.IsVideo(coverPhoto))
+            return [coverPhoto];
+
+        if (currentContentPage is null)
+            return [];
+
+        return currentContentPage.Photos
+            .Select(slot => slot.PhotoId)
+            .OfType<string>()
+            .Where(photoId => !string.IsNullOrWhiteSpace(photoId) && photoLookup.ContainsKey(photoId))
+            .Select(photoId => photoLookup[photoId])
+            .Where(photo => !PhotoType.IsVideo(photo))
+            .DistinctBy(photo => photo.Id)
+            .ToArray();
+    }
+
+    private PhotoFeedbackView? GetPhotoFeedback(string photoId) =>
+        photoFeedback.FirstOrDefault(item => item.PhotoId == photoId);
+
+    private static int GetReactionCount(PhotoFeedbackView? feedback, string reactionType) =>
+        feedback?.Reactions.FirstOrDefault(reaction => reaction.ReactionType == reactionType)?.Count ?? 0;
+
+    private string GetSignInUrl()
+    {
+        var localReturnUrl = $"/sharedalbum/{Uri.EscapeDataString(ShareSlug ?? string.Empty)}/{ShareSeed}";
+        return Navigation.GetUriWithQueryParameters(
+            "/Account/Login",
+            new Dictionary<string, object?> { ["ReturnUrl"] = localReturnUrl });
+    }
+
+    private async Task LoadReactionsAsync(System.Security.Claims.ClaimsPrincipal principal)
+    {
+        try
+        {
+            photoFeedback = (await Feedback.GetReactionsAsync(
+                principal,
+                Id,
+                ShareSlug,
+                ShareSeed)).ToList();
+            feedbackError = null;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not load shared album reactions. AlbumId: {AlbumId}", Id);
+            feedbackError = "Photo feedback could not be loaded. Please try again later.";
+        }
+    }
+
+    private async Task ToggleReactionAsync(string photoId, string reactionType)
+    {
+        if (!isAuthenticated || isSavingReaction)
+            return;
+
+        isSavingReaction = true;
+        feedbackError = null;
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            await Feedback.ToggleReactionAsync(
+                authState.User,
+                Id,
+                photoId,
+                reactionType,
+                ShareSlug,
+                ShareSeed);
+            await LoadReactionsAsync(authState.User);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not save shared album reaction. AlbumId: {AlbumId}, PhotoId: {PhotoId}", Id, photoId);
+            feedbackError = "Your reaction could not be saved. Please try again.";
+        }
+        finally
+        {
+            isSavingReaction = false;
+        }
+    }
+
+    private async Task AddGuestbookNoteAsync()
+    {
+        if (!isAuthenticated || isSubmittingGuestbook)
+            return;
+
+        isSubmittingGuestbook = true;
+        guestbookError = null;
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var note = await Feedback.AddGuestbookNoteAsync(
+                authState.User,
+                Id,
+                guestbookForm.Text,
+                ShareSlug,
+                ShareSeed);
+            guestbookNotes.Add(note);
+            guestbookForm = new();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not save a shared album guestbook note. AlbumId: {AlbumId}", Id);
+            guestbookError = "Your note could not be saved. Please try again.";
+        }
+        finally
+        {
+            isSubmittingGuestbook = false;
+        }
+    }
+
+    private void OpenGuestbook()
+    {
+        if (!SharedLink)
+            return;
+
+        guestbookOpenedFromChapter = activeChapter is not null;
+        showGuestbook = true;
+    }
+
+    private void CloseGuestbook()
+    {
+        showGuestbook = false;
+        if (guestbookOpenedFromChapter)
+            return;
+
+        currentViewIndex = Math.Min(currentViewIndex, totalPages - 1);
+        UpdateCurrentContentPage();
+    }
+
     private void HandleKeyDown(KeyboardEventArgs args)
     {
         if (routeMapOpen || activeChapter is not null || isPhotoSearchOpen || searchPreviewPhoto is not null)
@@ -971,6 +1297,12 @@ else
 
     private void PreviousPage()
     {
+        if (showGuestbook)
+        {
+            CloseGuestbook();
+            return;
+        }
+
         if (currentViewIndex > 0)
         {
             currentViewIndex--;
@@ -985,10 +1317,14 @@ else
             currentViewIndex++;
             UpdateCurrentContentPage();
         }
+        else if (SharedLink)
+            OpenGuestbook();
     }
 
     private string GetPageLabel()
     {
+        if (showGuestbook)
+            return "Guestbook";
         if (currentViewIndex == 1)
             return "The story";
 
@@ -1008,6 +1344,13 @@ else
         AlbumChapterMode Mode,
         List<LayoutPage> Pages,
         List<AlbumMetadataValue> Metadata);
+
+    private sealed class GuestbookInput
+    {
+        [Required]
+        [StringLength(AlbumFeedbackCatalog.GuestbookMaximumLength)]
+        public string Text { get; set; } = string.Empty;
+    }
 
     private sealed record MetadataSummaryItem(string Label, string Value);
 }

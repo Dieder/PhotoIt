@@ -9,6 +9,8 @@ public class AlbumWebContext(DbContextOptions<AlbumWebContext> options) : Identi
     public DbSet<Album> Albums => Set<Album>();
     public DbSet<AlbumPhoto> AlbumPhotos => Set<AlbumPhoto>();
     public DbSet<ViewableAlbumLayout> ViewableAlbumLayouts => Set<ViewableAlbumLayout>();
+    public DbSet<AlbumPhotoReaction> AlbumPhotoReactions => Set<AlbumPhotoReaction>();
+    public DbSet<AlbumGuestbookEntry> AlbumGuestbookEntries => Set<AlbumGuestbookEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -56,6 +58,22 @@ public class AlbumWebContext(DbContextOptions<AlbumWebContext> options) : Identi
                     slot.OwnsOne(photoSlot => photoSlot.Type));
                 page.OwnsOne(layoutPage => layoutPage.Appearance);
             });
+        });
+
+        modelBuilder.Entity<AlbumPhotoReaction>(entity =>
+        {
+            entity.HasKey(reaction => reaction.Id);
+            entity.ToContainer("AlbumPhotoReactions");
+            entity.HasPartitionKey(reaction => reaction.AlbumId);
+            entity.Property(reaction => reaction.ETag).IsETagConcurrency();
+        });
+
+        modelBuilder.Entity<AlbumGuestbookEntry>(entity =>
+        {
+            entity.HasKey(entry => entry.Id);
+            entity.ToContainer("AlbumGuestbook");
+            entity.HasPartitionKey(entry => entry.AlbumId);
+            entity.Property(entry => entry.ETag).IsETagConcurrency();
         });
 
         modelBuilder.Entity<IdentityUserPasskey<string>>(entity =>
