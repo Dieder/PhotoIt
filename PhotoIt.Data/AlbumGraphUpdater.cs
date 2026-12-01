@@ -15,6 +15,7 @@ internal static class AlbumGraphUpdater
         target.ShowRouteOnCover = source.ShowRouteOnCover;
         target.UseChapterTitles = source.UseChapterTitles;
         target.DefaultChapterMode = source.DefaultChapterMode;
+        target.DefaultPageTransition = source.DefaultPageTransition;
         target.Intro = source.Intro;
         target.ShareSlug = source.ShareSlug;
         target.ShareSeed = source.ShareSeed;

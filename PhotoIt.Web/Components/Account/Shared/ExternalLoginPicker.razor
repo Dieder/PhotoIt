@@ -1,43 +1,50 @@
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Identity
 @using PhotoIt.Web.Data
+@using PhotoIt.Web.Components.Account
 
 @inject SignInManager<ApplicationUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
 
 @if (externalLogins.Length == 0)
 {
-    <div>
-        <p>
-            There are no external authentication services configured. See this <a href="https://go.microsoft.com/fwlink/?LinkID=532715">article
-            about setting up this ASP.NET application to support logging in via external services</a>.
-        </p>
-    </div>
+    <p class="login-provider-empty">No external sign-in providers are configured.</p>
 }
 else
 {
-    <form class="form-horizontal" action="Account/PerformExternalLogin" method="post">
-        <div>
-            <AntiforgeryToken />
-            <input type="hidden" name="ReturnUrl" value="@ReturnUrl" />
-            <p>
-                @foreach (var provider in externalLogins)
-                {
-                    <button type="submit" class="btn btn-primary" name="provider" value="@provider.Name" title="Log in using your @provider.DisplayName account">@provider.DisplayName</button>
-                }
-            </p>
+    <div class="login-or-divider" aria-hidden="true"><span>OR</span></div>
+    <form class="login-external-form" action="Account/PerformExternalLogin" method="post">
+        <AntiforgeryToken />
+        <input type="hidden" name="ReturnUrl" value="@ReturnUrl" />
+        <div class="login-external-actions">
+            @foreach (var provider in OrderedExternalLogins)
+            {
+                <button type="submit"
+                        class="btn btn-outline-secondary login-provider-button"
+                        name="provider"
+                        value="@provider.Name"
+                        title="Log in using your @provider.DisplayName account">@provider.DisplayName</button>
+            }
         </div>
     </form>
 }
 
 @code {
     private AuthenticationScheme[] externalLogins = [];
+    private IEnumerable<AuthenticationScheme> OrderedExternalLogins =>
+        externalLogins.OrderBy(provider => provider.Name switch
+        {
+            "Google" => 0,
+            "LinkedIn" => 1,
+            _ => 2
+        });
 
     [SupplyParameterFromQuery]
     private string? ReturnUrl { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
+        ReturnUrl = LocalReturnUrlValidator.Normalize(ReturnUrl);
         externalLogins = (await SignInManager.GetExternalAuthenticationSchemesAsync()).ToArray();
     }
 }

@@ -6,6 +6,7 @@
 @inject AlbumCatalog Catalog
 @inject AzurePhotoStorage Storage
 @inject PhotoThumbnailService Thumbnails
+@inject RawPhotoConverter RawConverter
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IJSRuntime JS
@@ -136,7 +137,7 @@ else
 @code {
     private static readonly HashSet<string> SupportedCoverPhotoExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".rw2"
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".rw2", ".arw"
     };
 
     private IReadOnlyList<Album> albums = [];
@@ -241,11 +242,19 @@ else
 
         var file = files[0];
         var extension = Path.GetExtension(file.Name);
-        if (file.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ||
-            (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) &&
-             !SupportedCoverPhotoExtensions.Contains(extension)))
+        if (!SupportedCoverPhotoExtensions.Contains(extension))
         {
             coverPhotoErrors[album.Id] = "Select one image file.";
+            return;
+        }
+
+        try
+        {
+            PhotoUploadRules.ValidateFile(file.Name, file.ContentType, file.Size);
+        }
+        catch (InvalidOperationException exception)
+        {
+            coverPhotoErrors[album.Id] = exception.Message;
             return;
         }
 
@@ -262,17 +271,39 @@ else
             await using var content = file.OpenReadStream(maxAllowedSize: 100 * 1024 * 1024);
             using var memory = new MemoryStream();
             await content.CopyToAsync(memory);
-            var bytes = memory.ToArray();
-            var metadata = PhotoMetadataReader.Extract(bytes);
+            var sourceBytes = memory.ToArray();
+            var metadata = PhotoMetadataReader.Extract(sourceBytes);
+            var bytes = sourceBytes;
+            if (PhotoUploadRules.IsRawPhoto(extension))
+            {
+                ConvertedRawPhoto converted;
+                try
+                {
+                    converted = RawConverter.ConvertArwToJpeg(sourceBytes);
+                }
+                catch (Exception conversionException) when (
+                    conversionException is InvalidDataException or InvalidOperationException)
+                {
+                    coverPhotoErrors[album.Id] = conversionException.Message;
+                    return;
+                }
+
+                bytes = converted.Bytes;
+                metadata.PixelWidth = converted.PixelWidth;
+                metadata.PixelHeight = converted.PixelHeight;
+                metadata.Dimensions = $"{converted.PixelWidth} x {converted.PixelHeight}";
+            }
+
+            var storedFileName = PhotoUploadRules.GetStoredFileName(file.Name);
+            var storedExtension = PhotoUploadRules.GetStoredFileExtension(extension);
+            var contentType = PhotoUploadRules.GetContentType(storedExtension);
             var photo = new AlbumPhoto
             {
                 UserId = album.UserId,
                 AlbumId = album.Id,
-                OriginalFileName = file.Name,
-                ContentType = string.IsNullOrWhiteSpace(file.ContentType)
-                    ? GetCoverPhotoContentType(extension)
-                    : file.ContentType,
-                Length = file.Size,
+                OriginalFileName = storedFileName,
+                ContentType = contentType,
+                Length = bytes.LongLength,
                 PixelWidth = metadata.PixelWidth,
                 PixelHeight = metadata.PixelHeight,
                 UploadedUtc = DateTime.UtcNow,
@@ -294,9 +325,8 @@ else
                 WhiteBalance = metadata.WhiteBalance
             };
 
-            var blobExtension = string.IsNullOrWhiteSpace(extension) ? ".jpg" : extension.ToLowerInvariant();
-            uploadedBlobName = $"{album.ImageFolderName}/{Guid.NewGuid():N}{blobExtension}";
-            await Storage.UploadAsync(uploadedBlobName, new MemoryStream(bytes), photo.ContentType);
+            uploadedBlobName = $"{album.ImageFolderName}/{Guid.NewGuid():N}{storedExtension}";
+            await Storage.UploadAsync(uploadedBlobName, new MemoryStream(bytes), contentType);
             photo.BlobName = uploadedBlobName;
 
             try
@@ -353,18 +383,6 @@ else
             uploadingCoverAlbumId = null;
         }
     }
-
-    private static string GetCoverPhotoContentType(string extension) => extension.ToLowerInvariant() switch
-    {
-        ".jpg" or ".jpeg" => "image/jpeg",
-        ".png" => "image/png",
-        ".gif" => "image/gif",
-        ".bmp" => "image/bmp",
-        ".tif" or ".tiff" => "image/tiff",
-        ".webp" => "image/webp",
-        ".rw2" => "image/x-panasonic-rw2",
-        _ => "application/octet-stream"
-    };
 
     private async Task CopyShareLinkAsync(string albumId, string shareUrl)
     {

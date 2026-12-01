@@ -35,6 +35,9 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Validate app settings deployment graph
+        run: python3 infra/test_app_settings_contract.py
+
       - name: Publish
         run: dotnet publish PhotoIt.Web/PhotoIt.Web.csproj --configuration Release --output ./publish
 
@@ -53,6 +56,8 @@ jobs:
           AZURE_APP_SERVICE_SKU: ${{ vars.AZURE_APP_SERVICE_SKU }}
           PHOTO_STORAGE_CUTOVER: ${{ vars.PHOTO_STORAGE_CUTOVER || 'false' }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE__CLIENT_SECRET }}
+          LINKEDIN_CLIENT_ID: ${{ vars.LINKEDIN__CLIENT_ID }}
+          LINKEDIN_CLIENT_SECRET: ${{ secrets.LINKEDIN__CLIENT_SECRET }}
           VISIONENGINE_CLIENT_SECRET: ${{ secrets.VISIONENGINE__CLIENTSECRET }}
           VISIONENGINE_BASE_URL: ${{ secrets.VISIONENGINE__BASEURL }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE__CLIENT_ID }}
@@ -64,6 +69,11 @@ jobs:
             true|false) ;;
             *) echo "PHOTO_STORAGE_CUTOVER must be true or false"; exit 1 ;;
           esac
+          if { [ -n "$LINKEDIN_CLIENT_ID" ] && [ -z "$LINKEDIN_CLIENT_SECRET" ]; } ||
+             { [ -z "$LINKEDIN_CLIENT_ID" ] && [ -n "$LINKEDIN_CLIENT_SECRET" ]; }; then
+            echo "Configure both LINKEDIN__CLIENT_ID and LINKEDIN__CLIENT_SECRET, or neither."
+            exit 1
+          fi
           extra=()
           [ -n "$AZURE_LOCATION" ] && extra+=(location="$AZURE_LOCATION")
           [ -n "$AZURE_APP_SERVICE_SKU" ] && extra+=(appServiceSkuName="$AZURE_APP_SERVICE_SKU")
@@ -75,6 +85,8 @@ jobs:
               usePhotoStorage="$PHOTO_STORAGE_CUTOVER" \
               googleClientId="$GOOGLE_CLIENT_ID" \
               googleClientSecret="$GOOGLE_CLIENT_SECRET" \
+              linkedInClientId="$LINKEDIN_CLIENT_ID" \
+              linkedInClientSecret="$LINKEDIN_CLIENT_SECRET" \
               visionEngineBaseUrl="$VISIONENGINE_BASE_URL" \
               visionEngineScope="$VISIONENGINE_SCOPE" \
               visionEngineTenantId="$VISIONENGINE_TENANT_ID" \

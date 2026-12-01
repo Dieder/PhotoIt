@@ -9,6 +9,49 @@ namespace PhotoIt.Web.Tests;
 public sealed class AdminAlbumCatalogTests
 {
     [Fact]
+    public async Task TransitionSettingsRoundTripAndInvalidValuesAreRejected()
+    {
+        await using var factory = new TestContextFactory();
+        await using (var context = (TestAlbumWebContext)factory.CreateDbContext())
+        {
+            context.Albums.Add(new Album
+            {
+                Id = "album", UserId = "owner",
+                Chapters = [new AlbumChapter { Id = "chapter", Mode = AlbumChapterMode.ChapterWithPages }]
+            });
+            await context.SaveChangesAsync();
+        }
+
+        var catalog = new AlbumCatalog(factory);
+        var album = (await catalog.GetAsync("album"))!;
+        album.DefaultPageTransition = PageTransition.Sliding;
+        Assert.True(await catalog.UpdateAsync(album));
+        Assert.Equal(PageTransition.Sliding, (await catalog.GetAsync("album"))!.DefaultPageTransition);
+
+        var layout = new ViewableAlbumLayout
+        {
+            AlbumId = "album",
+            Pages = [new LayoutPage { Number = 1, ChapterId = "chapter", Transition = PageTransition.None }]
+        };
+        await catalog.SaveLayoutAsync(layout);
+        Assert.Equal(PageTransition.None, (await catalog.GetLayoutAsync("album"))!.Pages[0].Transition);
+        layout.Pages[0].Transition = PageTransition.Circular;
+        await catalog.SaveLayoutAsync(layout);
+        Assert.Equal(PageTransition.Circular, (await catalog.GetLayoutAsync("album"))!.Pages[0].Transition);
+        layout.Pages[0].Transition = null;
+        await catalog.SaveLayoutAsync(layout);
+        Assert.Null((await catalog.GetLayoutAsync("album"))!.Pages[0].Transition);
+
+        layout.Pages[0].Transition = (PageTransition)999;
+        await Assert.ThrowsAsync<ArgumentException>(() => catalog.SaveLayoutAsync(layout));
+        album.DefaultPageTransition = (PageTransition)999;
+        await Assert.ThrowsAsync<ArgumentException>(() => catalog.UpdateAsync(album));
+        await Assert.ThrowsAsync<ArgumentException>(() => catalog.CreateAsync(album));
+        Assert.Equal(PageTransition.Sliding, (await catalog.GetAsync("album"))!.DefaultPageTransition);
+        Assert.Null((await catalog.GetLayoutAsync("album"))!.Pages[0].Transition);
+    }
+
+    [Fact]
     public async Task PublicAlbumList_HidesHiddenAlbums()
     {
         await using var factory = new TestContextFactory();

@@ -83,6 +83,7 @@ public static class PhotoUploadEndpoints
         AlbumCatalog catalog,
         AzurePhotoStorage storage,
         PhotoThumbnailService thumbnails,
+        RawPhotoConverter rawPhotoConverter,
         ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
@@ -137,6 +138,7 @@ public static class PhotoUploadEndpoints
         var operations = completionItems.Select(async file =>
         {
             await concurrency.WaitAsync(ct);
+            var photoPersisted = false;
             try
             {
                 var existing = await catalog.GetPhotoAsync(albumId, file.PhotoId, ct);
@@ -151,16 +153,41 @@ public static class PhotoUploadEndpoints
                 await using var content = download.Content;
                 using var memory = new MemoryStream(checked((int)file.Length));
                 await content.CopyToAsync(memory, ct);
-                var bytes = memory.ToArray();
+                var sourceBytes = memory.ToArray();
                 var isVideo = string.Equals(file.ContentType, "video/mp4", StringComparison.Ordinal);
-                var metadata = isVideo ? new AlbumPhotoMetadata() : PhotoMetadataReader.Extract(bytes);
+                var metadata = isVideo ? new AlbumPhotoMetadata() : PhotoMetadataReader.Extract(sourceBytes);
+                var isRawPhoto = PhotoUploadRules.IsRawPhoto(Path.GetExtension(file.OriginalFileName));
+                var storedBytes = sourceBytes;
+                var storedBlobName = file.BlobName;
+                var storedFileName = file.OriginalFileName;
+                var storedContentType = file.ContentType;
+                string? thumbnailBlobName = null;
+
+                if (isRawPhoto)
+                {
+                    var converted = rawPhotoConverter.ConvertArwToJpeg(sourceBytes);
+                    storedBytes = converted.Bytes;
+                    var storedExtension = PhotoUploadRules.GetStoredFileExtension(Path.GetExtension(file.OriginalFileName));
+                    storedBlobName = $"{album.ImageFolderName}/{file.PhotoId}{storedExtension}";
+                    storedFileName = PhotoUploadRules.GetStoredFileName(file.OriginalFileName);
+                    storedContentType = PhotoUploadRules.GetContentType(storedExtension);
+                    metadata.PixelWidth = converted.PixelWidth;
+                    metadata.PixelHeight = converted.PixelHeight;
+                    metadata.Dimensions = $"{converted.PixelWidth} x {converted.PixelHeight}";
+                    await storage.UploadAsync(
+                        storedBlobName,
+                        new MemoryStream(storedBytes),
+                        storedContentType,
+                        ct);
+                }
+
                 byte[]? thumbnailBytes = null;
                 var thumbnailUnavailable = false;
                 if (!isVideo)
                 {
                     try
                     {
-                        thumbnailBytes = thumbnails.Create(bytes);
+                        thumbnailBytes = thumbnails.Create(storedBytes);
                     }
                     catch (ImageMagick.MagickException exception)
                     {
@@ -174,10 +201,10 @@ public static class PhotoUploadEndpoints
                     Id = file.PhotoId,
                     UserId = album.UserId,
                     AlbumId = albumId,
-                    BlobName = file.BlobName,
-                    OriginalFileName = file.OriginalFileName,
-                    ContentType = file.ContentType,
-                    Length = file.Length,
+                    BlobName = storedBlobName,
+                    OriginalFileName = storedFileName,
+                    ContentType = storedContentType,
+                    Length = storedBytes.LongLength,
                     ThumbnailUnavailable = thumbnailUnavailable,
                     PixelWidth = metadata.PixelWidth,
                     PixelHeight = metadata.PixelHeight,
@@ -202,7 +229,7 @@ public static class PhotoUploadEndpoints
 
                 if (thumbnailBytes is not null)
                 {
-                    var thumbnailBlobName = $"{album.ImageFolderName}/thumbnails/{photo.Id}.jpg";
+                    thumbnailBlobName = $"{album.ImageFolderName}/thumbnails/{photo.Id}.jpg";
                     await storage.UploadAsync(
                         thumbnailBlobName,
                         new MemoryStream(thumbnailBytes),
@@ -212,13 +239,58 @@ public static class PhotoUploadEndpoints
                     photo.ThumbnailBlobName = thumbnailBlobName;
                 }
 
+                if (isRawPhoto)
+                    await storage.DeleteAsync(file.BlobName, ct);
+
                 await catalog.AddPhotoAsync(photo, ct);
+                photoPersisted = true;
                 PhotoItTelemetry.RecordPhotoUploaded();
                 Interlocked.Increment(ref successfulUploads);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!photoPersisted && PhotoUploadRules.IsRawPhoto(Path.GetExtension(file.OriginalFileName)))
+                {
+                    await DeleteFailedRawUploadArtifactAsync(storage, file.BlobName, logger, albumId, file.PhotoId, CancellationToken.None);
+                    await DeleteFailedRawUploadArtifactAsync(
+                        storage,
+                        $"{album.ImageFolderName}/{file.PhotoId}.jpg",
+                        logger,
+                        albumId,
+                        file.PhotoId,
+                        CancellationToken.None);
+                    await DeleteFailedRawUploadArtifactAsync(
+                        storage,
+                        $"{album.ImageFolderName}/thumbnails/{file.PhotoId}.jpg",
+                        logger,
+                        albumId,
+                        file.PhotoId,
+                        CancellationToken.None);
+                }
+
+                throw;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 logger.LogError(exception, "Could not finalize uploaded media. AlbumId: {AlbumId}, MediaId: {MediaId}", albumId, file.PhotoId);
+                if (!photoPersisted && PhotoUploadRules.IsRawPhoto(Path.GetExtension(file.OriginalFileName)))
+                {
+                    await DeleteFailedRawUploadArtifactAsync(storage, file.BlobName, logger, albumId, file.PhotoId, ct);
+                    await DeleteFailedRawUploadArtifactAsync(
+                        storage,
+                        $"{album.ImageFolderName}/{file.PhotoId}.jpg",
+                        logger,
+                        albumId,
+                        file.PhotoId,
+                        ct);
+                    await DeleteFailedRawUploadArtifactAsync(
+                        storage,
+                        $"{album.ImageFolderName}/thumbnails/{file.PhotoId}.jpg",
+                        logger,
+                        albumId,
+                        file.PhotoId,
+                        ct);
+                }
                 failures.Add($"{file.OriginalFileName}: {exception.Message}");
             }
             finally
@@ -232,6 +304,29 @@ public static class PhotoUploadEndpoints
             await catalog.TouchAsync(albumId, ct);
 
         return Results.Ok(new PhotoUploadCompletionResult(successfulUploads, failures.ToArray()));
+    }
+
+    private static async Task DeleteFailedRawUploadArtifactAsync(
+        AzurePhotoStorage storage,
+        string blobName,
+        ILogger logger,
+        string albumId,
+        string photoId,
+        CancellationToken ct)
+    {
+        try
+        {
+            await storage.DeleteAsync(blobName, ct);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(
+                exception,
+                "Could not clean up failed ARW upload artifact. AlbumId: {AlbumId}, MediaId: {MediaId}, BlobName: {BlobName}",
+                albumId,
+                photoId,
+                blobName);
+        }
     }
 
     private static bool HasAjaxRequestHeader(HttpRequest request) =>

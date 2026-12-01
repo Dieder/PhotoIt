@@ -70,11 +70,11 @@ else
                        data-photo-upload-input
                        data-max-files="@MaxUploadFileCount"
                        multiple
-                       accept="image/*,.jpg,.rw2,.mp4"
+                       accept="image/*,.jpg,.rw2,.arw,.mp4"
                        disabled="@isUploading" />
                 <div class="photo-upload-prompt" aria-hidden="true">
                     <strong>Drop photos here or click to choose files</strong>
-                    <span>Images and MP4 videos are supported; up to @MaxUploadFileCount files per batch.</span>
+                    <span>Images (Sony ARW files are converted to JPEG) and MP4 videos are supported; up to @MaxUploadFileCount files per batch.</span>
                 </div>
             </div>
             <div class="form-text">Images and MP4 videos are stored in Azure Blob Storage under @album.ImageFolderName. Videos can be placed in Page L slots and play automatically in the album viewer.</div>

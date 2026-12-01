@@ -1,9 +1,11 @@
 @page "/Account/Login"
+@layout PhotoIt.Web.Components.Account.Shared.LoginLayout
 
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Identity
 @using PhotoIt.ServiceDefaults
+@using PhotoIt.Web.Components.Account
 
 @inject UserManager<ApplicationUser> UserManager
 @inject SignInManager<ApplicationUser> SignInManager
@@ -11,64 +13,112 @@
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 
-<PageTitle>Log in</PageTitle>
+<PageTitle>Sign in</PageTitle>
 
-<h1>Log in</h1>
-<div class="row">
-    <div class="col-lg-6">
-        <section>
-            <StatusMessage Message="@errorMessage" />
-            <EditForm EditContext="editContext" method="post" OnSubmit="LoginUser" FormName="login">
-                <DataAnnotationsValidator />
-                <h2>Use a local account to log in.</h2>
-                <hr />
-                <ValidationSummary class="text-danger" role="alert" />
-                <div class="form-floating mb-3">
-                    <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username webauthn" aria-required="true" placeholder="name@example.com" />
-                    <label for="Input.Email" class="form-label">Email</label>
-                    <ValidationMessage For="() => Input.Email" class="text-danger" />
-                </div>
-                <div class="form-floating mb-3">
-                    <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="current-password" aria-required="true" placeholder="password" />
-                    <label for="Input.Password" class="form-label">Password</label>
-                    <ValidationMessage For="() => Input.Password" class="text-danger" />
-                </div>
-                <div class="checkbox mb-3">
-                    <label class="form-label">
-                        <InputCheckbox @bind-Value="Input.RememberMe" class="darker-border-checkbox form-check-input" />
-                        Remember me
-                    </label>
-                </div>
-                <div>
-                    <button type="submit" class="w-100 btn btn-lg btn-primary">Log in</button>
-                </div>
-                <hr />
-                <div class="d-flex flex-column">
-                    <span class="text-secondary mx-auto mt-2">OR</span>
-                    <PasskeySubmit Operation="PasskeyOperation.Request" Name="Input.Passkey" EmailName="Input.Email" class="btn btn-link mx-auto">Log in with a passkey</PasskeySubmit>
-                </div>
-                <hr />
-                <div>
-                    <p>
-                        <a href="Account/ForgotPassword">Forgot your password?</a>
+<div class="login-page">
+    <section class="login-hero" aria-labelledby="login-hero-heading">
+        <a class="login-brand" href="/" aria-label="PhotoIt home">
+            <img src="/photoit-logo.png" alt="" />
+        </a>
+
+        <div class="login-hero-copy">
+            <p class="login-eyebrow">YOUR MEMORIES, WELL KEPT</p>
+            <h1 id="login-hero-heading">Capture, organize and relive your moments.</h1>
+            <p class="login-hero-description">
+                Keep your travel photos together in albums, arrange pages to tell the story, and share a viewable album with the people who matter.
+            </p>
+        </div>
+
+        <div class="login-memory-art" aria-hidden="true">
+            <div class="login-memory-card login-memory-card-back"></div>
+            <div class="login-memory-card login-memory-card-front"></div>
+            <div class="login-memory-caption">
+                <span class="login-memory-caption-mark"></span>
+                <span>Albums · pages · sharing</span>
+            </div>
+        </div>
+
+        <p class="login-hero-footnote">From the first snapshot to a story worth revisiting.</p>
+    </section>
+
+    <main class="login-main" aria-labelledby="login-title">
+        <div class="login-main-inner">
+            <section class="login-card">
+                <p class="login-eyebrow login-card-eyebrow">WELCOME BACK</p>
+                <h2 id="login-title">Sign in</h2>
+                <p class="login-card-description">Continue to your PhotoIt albums.</p>
+
+                <StatusMessage Message="@errorMessage" />
+
+                <EditForm EditContext="editContext" method="post" OnSubmit="LoginUser" FormName="login">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary class="login-validation-summary text-danger" role="alert" />
+
+                    <div class="mb-3">
+                        <label for="Input.Email" class="form-label">Email address</label>
+                        <InputText @bind-Value="Input.Email"
+                                   id="Input.Email"
+                                   class="form-control login-input"
+                                   autocomplete="username webauthn"
+                                   aria-required="true"
+                                   autofocus
+                                   placeholder="name@example.com" />
+                        <ValidationMessage For="() => Input.Email" class="text-danger" />
+                    </div>
+
+                    <div class="mb-3">
+                        <div class="login-password-label">
+                            <label for="Input.Password" class="form-label">Password</label>
+                            <a class="login-inline-link" href="Account/ForgotPassword">Forgot password?</a>
+                        </div>
+                        <div class="input-group">
+                            <InputText type="password"
+                                       @bind-Value="Input.Password"
+                                       id="Input.Password"
+                                       class="form-control login-input login-password-input"
+                                       autocomplete="current-password"
+                                       aria-required="true"
+                                       placeholder="Enter your password" />
+                            <button type="button"
+                                    class="btn btn-outline-secondary login-password-toggle"
+                                    data-password-toggle
+                                    aria-controls="Input.Password"
+                                    aria-pressed="false"
+                                    aria-label="Show password">Show</button>
+                        </div>
+                        <ValidationMessage For="() => Input.Password" class="text-danger" />
+                    </div>
+
+                    <div class="form-check login-remember">
+                        <InputCheckbox @bind-Value="Input.RememberMe" id="Input.RememberMe" class="form-check-input" />
+                        <label for="Input.RememberMe" class="form-check-label">Remember me</label>
+                    </div>
+
+                    <button type="submit" class="w-100 btn btn-lg btn-primary login-submit">Sign In</button>
+
+                    <PasskeySubmit Operation="PasskeyOperation.Request"
+                                   Name="Input.Passkey"
+                                   EmailName="Input.Email"
+                                   class="w-100 btn btn-outline-secondary login-passkey">Use a passkey instead</PasskeySubmit>
+                </EditForm>
+
+                <ExternalLoginPicker />
+
+                <div class="login-account-links">
+                    <p class="login-register-prompt">
+                        New to PhotoIt?
+                        <a href="@(NavigationManager.GetUriWithQueryParameters("Account/Register", new Dictionary<string, object?> { ["ReturnUrl"] = ReturnUrl }))">Create an account</a>
                     </p>
-                    <p>
-                        <a href="@(NavigationManager.GetUriWithQueryParameters("Account/Register", new Dictionary<string, object?> { ["ReturnUrl"] = ReturnUrl }))">Register as a new user</a>
-                    </p>
-                    <p>
-                        <a href="Account/ResendEmailConfirmation">Resend email confirmation</a>
-                    </p>
+                    <a href="Account/ResendEmailConfirmation">Didn't receive the confirmation email?</a>
                 </div>
-            </EditForm>
-        </section>
-    </div>
-    <div class="col-lg-4 col-lg-offset-2">
-        <section>
-            <h3>Use another service to log in.</h3>
-            <hr />
-            <ExternalLoginPicker />
-        </section>
-    </div>
+            </section>
+
+            <div class="login-trust-cues" aria-label="Sign-in options">
+                <span><span class="login-trust-mark" aria-hidden="true">✓</span> Passkey sign-in available</span>
+                <span><span class="login-trust-mark" aria-hidden="true">✓</span> Email confirmation for new accounts</span>
+            </div>
+        </div>
+    </main>
 </div>
 
 @code {
@@ -86,6 +136,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        ReturnUrl = LocalReturnUrlValidator.Normalize(ReturnUrl);
         Input ??= new();
 
         editContext = new EditContext(Input);

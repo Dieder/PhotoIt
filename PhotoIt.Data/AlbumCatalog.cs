@@ -106,6 +106,15 @@ public sealed class AlbumCatalog
         return await db.Set<Album>().AsNoTracking().FirstOrDefaultAsync(album => album.Id == id, ct);
     }
 
+    public async Task<Album?> GetOwnedAsync(string ownerId, string albumId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(albumId);
+        await using var db = _contextFactory.CreateDbContext();
+        return await db.Set<Album>().AsNoTracking()
+            .FirstOrDefaultAsync(album => album.UserId == ownerId && album.Id == albumId, ct);
+    }
+
     public async Task<string[]> PhotoIdsAsync(string albumId, CancellationToken ct = default)
     {
         await using var db = _contextFactory.CreateDbContext();
@@ -182,6 +191,8 @@ public sealed class AlbumCatalog
     public async Task CreateAsync(Album album, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(album);
+        if (!Enum.IsDefined(album.DefaultPageTransition))
+            throw new ArgumentException("Invalid album page transition.", nameof(album));
         album.Id = Guid.NewGuid().ToString("N");
         album.CreatedUtc = DateTime.UtcNow;
         album.UpdatedUtc = album.CreatedUtc;
@@ -194,6 +205,8 @@ public sealed class AlbumCatalog
     public async Task<bool> UpdateAsync(Album album, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(album);
+        if (!Enum.IsDefined(album.DefaultPageTransition))
+            throw new ArgumentException("Invalid album page transition.", nameof(album));
         album.ImageFolderName = NormalizeFolderName(album.ImageFolderName);
         album.UpdatedUtc = DateTime.UtcNow;
         await using var db = _contextFactory.CreateDbContext();
@@ -404,6 +417,8 @@ public sealed class AlbumCatalog
     public async Task SaveLayoutAsync(ViewableAlbumLayout layout, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(layout);
+        if (layout.Pages.Any(page => page.Transition is { } transition && !Enum.IsDefined(transition)))
+            throw new ArgumentException("Invalid page transition.", nameof(layout));
         if (string.IsNullOrWhiteSpace(layout.AlbumId))
             throw new ArgumentException("AlbumId is required.", nameof(layout));
 
