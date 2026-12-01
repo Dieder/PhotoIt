@@ -33,6 +33,13 @@ param googleClientId string = ''
 @description('Google OAuth client secret.')
 param googleClientSecret string = ''
 
+@description('LinkedIn OpenID Connect client ID. Supply both LinkedIn parameters to update them; otherwise existing settings are preserved.')
+param linkedInClientId string = ''
+
+@secure()
+@description('LinkedIn OpenID Connect client secret.')
+param linkedInClientSecret string = ''
+
 @description('Base URL of the VisionEngine API used for AI photo editing. Leave empty to disable the feature.')
 param visionEngineBaseUrl string = ''
 
@@ -146,69 +153,36 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
       webSocketsEnabled: true // Required by Blazor Server
       ftpsState: 'Disabled'
       minTlsVersion: '1.2'
-      appSettings: [
-        {
-          name: 'ASPNETCORE_ENVIRONMENT'
-          value: 'Development'
-        }
-        {
-          name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
-          value: appInsights.properties.ConnectionString
-        }
-        {
-          name: 'Email__Endpoint'
-          value: mail.outputs.acsEndpoint
-        }
-        {
-          name: 'Email__Sender'
-          value: mail.outputs.senderAddress
-        }
-        {
-          name: 'CosmosdbConnection'
-          value: cosmos.listConnectionStrings().connectionStrings[0].connectionString
-        }
-        {
-          name: 'AzureStorage__AccountName'
-          value: appStorageAccountName
-        }
-        {
-          name: 'AzureStorage__AccountUri'
-          value: 'https://${appStorageAccountName}.blob.${environment().suffixes.storage}/'
-        }
-        {
-          name: 'AzureStorage__ContainerName'
-          value: photoContainerName
-        }
-        {
-          name: 'Google__ClientId'
-          value: googleClientId
-        }
-        {
-          name: 'Google__ClientSecret'
-          value: googleClientSecret
-        }
-        {
-          name: 'VisionEngine__BaseUrl'
-          value: visionEngineBaseUrl
-        }
-        {
-          name: 'VisionEngine__Scope'
-          value: visionEngineScope
-        }
-        {
-          name: 'VisionEngine__TenantId'
-          value: visionEngineTenantId
-        }
-        {
-          name: 'VisionEngine__ClientId'
-          value: visionEngineClientId
-        }
-        {
-          name: 'VisionEngine__ClientSecret'
-          value: visionEngineClientSecret
-        }
-      ]
     }
+  }
+}
+
+// Read after site creation, outside the nested deployment that writes appsettings.
+module appSettings 'app-settings.bicep' = {
+  name: 'app-settings'
+  params: {
+    webAppName: webApp.name
+    existingSettings: list('${webApp.id}/config/appsettings', '2023-12-01').properties
+    managedSettings: union({
+      ASPNETCORE_ENVIRONMENT: 'Development'
+      APPLICATIONINSIGHTS_CONNECTION_STRING: appInsights.properties.ConnectionString
+      Email__Endpoint: mail.outputs.acsEndpoint
+      Email__Sender: mail.outputs.senderAddress
+      CosmosdbConnection: cosmos.listConnectionStrings().connectionStrings[0].connectionString
+      AzureStorage__AccountName: appStorageAccountName
+      AzureStorage__AccountUri: 'https://${appStorageAccountName}.blob.${environment().suffixes.storage}/'
+      AzureStorage__ContainerName: photoContainerName
+      Google__ClientId: googleClientId
+      Google__ClientSecret: googleClientSecret
+      VisionEngine__BaseUrl: visionEngineBaseUrl
+      VisionEngine__Scope: visionEngineScope
+      VisionEngine__TenantId: visionEngineTenantId
+      VisionEngine__ClientId: visionEngineClientId
+      VisionEngine__ClientSecret: visionEngineClientSecret
+    }, !empty(linkedInClientId) && !empty(linkedInClientSecret) ? {
+      LinkedIn__ClientId: linkedInClientId
+      LinkedIn__ClientSecret: linkedInClientSecret
+    } : {})
   }
 }
 
