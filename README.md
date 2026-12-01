@@ -28,7 +28,11 @@ The web app stores Identity, albums, photo metadata, and layouts in Azure Cosmos
 
 ## Deploying to Azure
 
-`infra/main.bicep` creates a Linux App Service plan and web app (system-assigned managed identity, .NET 10, WebSockets on), a Log Analytics workspace, workspace-based Application Insights, and Azure Communication Services Email resources. It reuses the existing Cosmos DB account `photoitadmin` (same resource group as the deployment) and the existing storage account `saaiagentsworkflow` in `cloud-shell-storage-westeurope`, granting the web app **Storage Blob Data Contributor** on it. The web app's managed identity receives the Communication and Email Service Owner role on the ACS resource. The web app receives `Email__Endpoint` and `Email__Sender` alongside its existing `CosmosdbConnection`, `AzureStorage__*`, and `APPLICATIONINSIGHTS_CONNECTION_STRING` app settings. The included Azure-managed sender domain is intended for development and testing; configure a verified custom domain for production.
+`infra/main.bicep` creates a Linux App Service plan and web app (system-assigned managed identity, .NET 10, WebSockets on), a Log Analytics workspace, workspace-based Application Insights, and Azure Communication Services Email resources. It reuses the existing Cosmos DB account `photoitadmin` and defaults to the existing storage account `saaiagentsworkflow` until migration is verified. Azure RBAC grants are managed separately by an administrator; CD never grants the app access to the shared source account. The web app receives `Email__Endpoint` and `Email__Sender` alongside its `CosmosdbConnection`, `AzureStorage__*`, and `APPLICATIONINSIGHTS_CONNECTION_STRING` app settings. The included Azure-managed sender domain is intended for development and testing; configure a verified custom domain for production.
+
+CD runs after successful `master` CI, checks out that CI run's commit and publishes a fresh web package; it does not deploy a CI build artifact. Manual runs publish the selected branch. A successful `/health` smoke test does not verify login providers, administrator access, or blob access.
+
+LinkedIn sign-in requires the LinkedIn-enabled application code to be merged into the deployed branch. After that, configure the GitHub Production environment variable `LINKEDIN__CLIENT_ID` and secret `LINKEDIN__CLIENT_SECRET` together. CD passes these to secure Bicep parameters and the App Service settings `LinkedIn__ClientId` and `LinkedIn__ClientSecret`; register `/signin-linkedin` as the callback. With neither GitHub value set, existing manually configured LinkedIn settings are preserved. Bicep merges unmanaged app settings, including `AdminBootstrap__UserId`, instead of replacing them; explicitly remove a bootstrap setting after use. This requires the deployment identity to have permission to list and update App Service app settings. Never commit credentials or pass their values in command history.
 
 ```powershell
 az deployment group create -g photoIt --template-file infra\main.bicep `
@@ -70,7 +74,7 @@ Rollback before any writes land in the new account is to set `PHOTO_STORAGE_CUTO
 
 - .NET 10 SDK.
 - An Azure Cosmos DB account and its connection string.
-- An Azure Storage account with Blob data permissions for the app. The app creates the configured private container if it does not exist.
+- An Azure Storage account with Blob data permissions for the app and the configured container provisioned in advance. Bicep provisions the private `photos` container in the PhotoIt-owned account; the application does not create containers.
 - Network access to OpenStreetMap Nominatim for place-name lookup in the route editor.
 
 ## Configuration
@@ -150,4 +154,4 @@ dotnet user-secrets set "photostorageaccountkey" "<storage-account-key>" --proje
 
    Alternatively, run `PhotoIt.AppHost` to launch the Aspire application host and its referenced services.
 
-The app creates the Cosmos DB database and containers at startup. The Azure Blob container and local model are also initialized during startup, so a missing database connection, model files, or available/authorized Azure Storage can prevent the app from starting.
+The app creates the Cosmos DB database and containers at startup. Azure Blob Storage is not contacted when its service is constructed; the configured container must already exist before photo operations. Blob permissions and network access are required when those operations run, but their failures do not block unrelated application startup. A missing database connection or local model files can still prevent startup.
