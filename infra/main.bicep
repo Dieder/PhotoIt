@@ -13,11 +13,11 @@ param appName string = 'photoit'
 @description('Existing Azure Cosmos DB account used by the app (must be in this resource group).')
 param cosmosAccountName string = 'photoitadmin'
 
-@description('Existing storage account that holds album photos; its resource group is set by storageResourceGroupName.')
+@description('Existing storage account that holds album photos until the migration is verified.')
 param storageAccountName string = 'saaiagentsworkflow'
 
-@description('Resource group of the existing storage account.')
-param storageResourceGroupName string = 'cloud-shell-storage-westeurope'
+@description('Use the new PhotoIt-owned storage account after the photo migration has been verified.')
+param usePhotoStorage bool = false
 
 @description('Blob container for photos.')
 param photoContainerName string = 'photos'
@@ -52,7 +52,7 @@ param visionEngineClientSecret string = ''
 var suffix = uniqueString(resourceGroup().id)
 var webAppName = '${appName}-web-${suffix}'
 var photoStorageAccountName = 'photoit${uniqueString(resourceGroup().id)}'
-var appStorageAccountName = usePhotoStorage ? photoStorageAccountName : 'saaiagentsworkflow'
+var appStorageAccountName = usePhotoStorage ? photoStorageAccountName : storageAccountName
 var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 var acsEmailServiceOwnerRoleId = '09976791-48a7-449e-bb21-39d1a415f350'
 
@@ -209,24 +209,6 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         }
       ]
     }
-  }
-}
-
-// The web app uses its managed identity (DefaultAzureCredential) to reach the existing storage account.
-module storageAccess 'storage-access.bicep' = {
-  name: 'storage-access'
-  scope: resourceGroup(storageResourceGroupName)
-  params: {
-    storageAccountName: storageAccountName
-    principalId: webApp.identity.principalId
-  }
-}
-
-module emailRole 'roles.bicep' = {
-  name: 'acs-email-role'
-  params: {
-    acsName: mail.outputs.acsName
-    principalId: webApp.identity.principalId
   }
 }
 
