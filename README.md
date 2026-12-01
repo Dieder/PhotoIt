@@ -38,6 +38,34 @@ Compress-Archive publish\* publish.zip -Force
 az webapp deploy -g photoIt -n <webAppName output> --src-path publish.zip --type zip
 ```
 
+### Photo storage provisioning and one-time migration
+
+The first successful CD deployment with `PHOTO_STORAGE_CUTOVER` unset or `false` creates the PhotoIt storage account/container and leaves the running app configured for the shared source during migration. It creates no RBAC assignments or role-assignment nested deployments. The provisioning summary emits `photoStorageAccountName`, `photoStorageAccountId`, `appServicePrincipalId`, `storageBlobDataContributorRoleDefinitionId`, `acsName`, `acsResourceId`, and `acsEmailServiceOwnerRoleDefinitionId`. This requires deployment write access in the `photoIt` application resource group, but no role-assignment permission and no deployment in `cloud-shell-storage-westeurope`. Treat a failed deployment as potentially partial; do not assume resources are absent or present until an Azure administrator inspects the deployment/resource state.
+
+Because a failed deployment can leave partial resources or assignments, an Azure administrator must first inspect the actual deployment and role assignments at these exact scopes, then create only any missing grants using the emitted values. The storage grant is scoped to the new PhotoIt storage account only; never grant the web app identity access to the shared source account. The email role is scoped to the ACS resource. The OIDC deployment identity is not granted any role-assignment rights:
+
+```powershell
+az role assignment create --assignee-object-id <appServicePrincipalId> --assignee-principal-type ServicePrincipal --role <storageBlobDataContributorRoleDefinitionId> --scope <photoStorageAccountId>
+az role assignment create --assignee-object-id <appServicePrincipalId> --assignee-principal-type ServicePrincipal --role <acsEmailServiceOwnerRoleDefinitionId> --scope <acsResourceId>
+```
+
+Wait for Azure RBAC propagation, then verify the app can access its new storage account and ACS email service. These are administrator-run commands; CD never runs them.
+
+Before migration, confirm the Production environment variable `PHOTO_STORAGE_CUTOVER` is `false`, capture the new account name from the deployment output, and schedule a write freeze for album photo operations. Pause uploads, edits, deletes, and any background photo writes for the copy and final verification; Cosmos DB photo metadata is not migrated or rewritten. The blob names remain unchanged, so existing Cosmos metadata continues to resolve photos after the app points at the new account.
+
+The operator running the migration needs `Storage Blob Data Reader` on the source `saaiagentsworkflow` account/container and at least `Storage Blob Data Reader` on the destination for dry-run; `Storage Blob Data Contributor` on the destination is needed for execution. These are temporary/operator prerequisites, separate from the web app identity grant. Authenticate with `DefaultAzureCredential` (for example, an authorized Azure CLI sign-in). Do not grant the web app identity access to the shared source account. Restore the .NET dependencies before running:
+
+```powershell
+dotnet run --project infra\PhotoIt.StorageMigration -- --destination-account <photoStorageAccountName>
+dotnet run --project infra\PhotoIt.StorageMigration -- --destination-account <photoStorageAccountName> --execute
+```
+
+The first command is read-only and is the default behavior. Review its aggregate counts before running the second command. The tool is fixed to source `saaiagentsworkflow` / container `photos`, lists only blob names beginning exactly with `ALBUM-`, refuses to overwrite conflicting destination blobs, preserves names, content headers, user metadata, and blob tags, then verifies counts and properties (and SHA-256 content where the source has no stored content hash). It does not create the destination container, print individual blob names, alter the source, or delete anything. A cancelled/failed run may leave completed copies at the destination; re-running is safe only when existing matching blobs verify and there are no unrelated destination `ALBUM-*` blobs. Verification reads blob content and may incur storage transaction/transfer charges.
+
+After the execute run reports verification passed, run the dry-run again and confirm the source count equals the destination count and `Blobs to copy` is zero. Only then set the Production environment variable `PHOTO_STORAGE_CUTOVER=true` and run the CD workflow to switch the app settings. Smoke-test album listing, photo thumbnails/content, and an upload before ending the write freeze. Keep the shared source account and all its data untouched.
+
+Rollback before any writes land in the new account is to set `PHOTO_STORAGE_CUTOVER=false` and redeploy; the source remains intact. After new writes begin, do not simply switch back: first pause writes and reconcile any new/changed PhotoIt blobs with a separately reviewed, prefix-scoped reverse copy, verify it, and only then switch back. Never delete source or destination blobs as part of rollback.
+
 ## Requirements
 
 - .NET 10 SDK.
@@ -53,7 +81,7 @@ The web app reads settings from `PhotoIt.Web/appsettings.json`, environment vari
 | --- | --- | --- |
 | `Parameters:CosmosdbConnection` | Yes for AppHost | Cosmos DB connection string. AppHost passes this secret to the web app as `CosmosdbConnection`; the database name is `PhotoIt`. |
 | `CosmosdbConnection` | Yes when running `PhotoIt.Web` directly | Cosmos DB connection string used by Identity and all catalog data. |
-| `AzureStorage:AccountName` | Yes, unless derived from `AccountUri` | Azure Storage account name. |
+| `AzureStorage:AccountName` | Yes, unless derived from `AccountUri` | Azure Storage account name. Configure it for local development; checked-in settings intentionally do not point to the shared source account. |
 | `AzureStorage:AccountUri` | No | Blob service URI; if omitted, it is built from the account name. The account name can also be derived from this URI. |
 | `AzureStorage:ContainerName` | No | Blob container for photos. Defaults to `photos`. |
 | `photostorageaccountkey` | No | Optional root-level configuration value for a storage account key. If omitted, the app uses `DefaultAzureCredential` (for example, an Azure CLI login in development or a managed identity when deployed). Prefer identity-based access where possible. |

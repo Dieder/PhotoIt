@@ -51,9 +51,40 @@ param visionEngineClientSecret string = ''
 
 var suffix = uniqueString(resourceGroup().id)
 var webAppName = '${appName}-web-${suffix}'
+var photoStorageAccountName = 'photoit${uniqueString(resourceGroup().id)}'
+var appStorageAccountName = usePhotoStorage ? photoStorageAccountName : 'saaiagentsworkflow'
+var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+var acsEmailServiceOwnerRoleId = '09976791-48a7-449e-bb21-39d1a415f350'
 
 resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' existing = {
   name: cosmosAccountName
+}
+
+resource photoStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: photoStorageAccountName
+  location: location
+  kind: 'StorageV2'
+  sku: {
+    name: 'Standard_LRS'
+  }
+  properties: {
+    supportsHttpsTrafficOnly: true
+    minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+  }
+}
+
+resource photoBlobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' existing = {
+  parent: photoStorage
+  name: 'default'
+}
+
+resource photoContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: photoBlobService
+  name: photoContainerName
+  properties: {
+    publicAccess: 'None'
+  }
 }
 
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
@@ -138,11 +169,11 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         }
         {
           name: 'AzureStorage__AccountName'
-          value: storageAccountName
+          value: appStorageAccountName
         }
         {
           name: 'AzureStorage__AccountUri'
-          value: 'https://${storageAccountName}.blob.${environment().suffixes.storage}/'
+          value: 'https://${appStorageAccountName}.blob.${environment().suffixes.storage}/'
         }
         {
           name: 'AzureStorage__ContainerName'
@@ -202,3 +233,11 @@ module emailRole 'roles.bicep' = {
 output webAppName string = webApp.name
 output webAppUrl string = 'https://${webApp.properties.defaultHostName}'
 output appInsightsName string = appInsights.name
+output photoStorageAccountName string = photoStorage.name
+output photoStorageAccountId string = photoStorage.id
+output photoContainerName string = photoContainer.name
+output appServicePrincipalId string = webApp.identity.principalId
+output storageBlobDataContributorRoleDefinitionId string = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobContributorRoleId)
+output acsName string = mail.outputs.acsName
+output acsResourceId string = mail.outputs.acsId
+output acsEmailServiceOwnerRoleDefinitionId string = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', acsEmailServiceOwnerRoleId)

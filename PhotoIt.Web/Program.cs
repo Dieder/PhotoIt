@@ -95,6 +95,7 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     })
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<AlbumWebContext>()
+    .AddUserStore<CosmosIdentityUserStore>()
     .AddSignInManager()
     .AddDefaultTokenProviders();
 
