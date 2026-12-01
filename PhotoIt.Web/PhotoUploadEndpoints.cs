@@ -173,7 +173,7 @@ public static class PhotoUploadEndpoints
                     storedContentType = PhotoUploadRules.GetContentType(storedExtension);
                     metadata.PixelWidth = converted.PixelWidth;
                     metadata.PixelHeight = converted.PixelHeight;
-                    metadata.Dimensions ??= $"{converted.PixelWidth} x {converted.PixelHeight}";
+                    metadata.Dimensions = $"{converted.PixelWidth} x {converted.PixelHeight}";
                     await storage.UploadAsync(
                         storedBlobName,
                         new MemoryStream(storedBytes),

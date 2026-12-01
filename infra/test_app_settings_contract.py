@@ -82,6 +82,21 @@ class AppSettingsContractTests(unittest.TestCase):
         self.assertIn("not(empty(parameters('linkedinclientsecret')))", managed)
         self.assertEqual(self.template["parameters"]["linkedInClientSecret"]["type"].lower(), "securestring")
 
+    def test_photo_blob_cors_matches_browser_uploader(self):
+        service = next(
+            r for r in self.template["resources"]
+            if r["type"].lower() == "microsoft.storage/storageaccounts/blobservices"
+        )
+        rules = service["properties"]["cors"]["corsRules"]
+        self.assertEqual(len(rules), 1)
+        rule = rules[0]
+        self.assertEqual(len(rule["allowedOrigins"]), 1)
+        origin = rule["allowedOrigins"][0].lower()
+        self.assertIn("defaulthostname", origin)
+        self.assertNotIn("*", origin)
+        self.assertEqual(rule["allowedMethods"], ["PUT", "OPTIONS"])
+        self.assertEqual(rule["allowedHeaders"], ["content-type", "x-ms-blob-type", "x-ms-version"])
+
     def test_cd_passes_both_linkedin_parameters_and_checks_pair(self):
         workflow = (ROOT / ".github" / "workflows" / "cd.yml").read_text(encoding="utf-8")
         for fragment in (
