@@ -36,6 +36,7 @@ internal static class LayoutGraphUpdater
         target.Number = source.Number;
         target.ChapterId = source.ChapterId;
         target.TemplateId = source.TemplateId;
+        target.Transition = source.Transition;
         CopyAppearanceInto(target.Appearance, source.Appearance);
 
         var unmatchedSlots = target.Photos.ToList();

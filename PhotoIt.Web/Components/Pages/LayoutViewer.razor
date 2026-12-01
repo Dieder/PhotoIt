@@ -41,6 +41,17 @@ else
                 <span class="magazine-brand">PHOTOBOOK</span>
             }
             <div class="magazine-toolbar-actions">
+                @if (isAuthenticated)
+                {
+                    <details class="viewer-preferences" @onkeydown:stopPropagation="true">
+                        <summary>Preferences</summary>
+                        <div class="viewer-preferences-options">
+                            <label><input type="checkbox" @bind="showFeedback" /> Show feedback</label>
+                            <label><input type="checkbox" @bind="transitionsEnabled" @bind:after="TransitionsPreferenceChanged" /> Page transitions</label>
+                            <small>These preferences last for this viewing session.</small>
+                        </div>
+                    </details>
+                }
                 @if (SharedLink && !isAuthenticated)
                 {
                     <a class="magazine-edit-link" href="@GetSignInUrl()">Sign in to leave feedback</a>
@@ -101,6 +112,7 @@ else
                 </aside>
             }
             <div class="magazine-content">
+        <div class="viewer-transition" @ref="transitionElement">
         @if (showGuestbook)
         {
             <section class="album-guestbook" aria-labelledby="guestbook-title">
@@ -132,7 +144,7 @@ else
 
                 @if (isAuthenticated)
                 {
-                    <EditForm Model="@guestbookForm" OnValidSubmit="AddGuestbookNoteAsync" class="album-guestbook-form">
+                    <EditForm Model="@guestbookForm" OnValidSubmit="AddGuestbookNoteAsync" class="album-guestbook-form" @onkeydown:stopPropagation="true">
                         <DataAnnotationsValidator />
                         <label for="guestbook-note">Your note</label>
                         <InputTextArea id="guestbook-note"
@@ -242,10 +254,9 @@ else
                     }
                     else
                     {
+                        var chapterPage = activeChapter.Pages[chapterPageIndex];
                         <div class="chapter-pages">
-                            @foreach (var chapterPage in activeChapter.Pages)
-                            {
-                                <section class="layout-viewer-page">
+                                <section class="layout-viewer-page" @onkeydown:stopPropagation="true">
                                     <LayoutPageRenderer AlbumId="@album.Id"
                                                         TemplateId="@chapterPage.TemplateId"
                                                         PageNumber="@chapterPage.Number"
@@ -255,13 +266,22 @@ else
                                                         Editable="false"
                                                         PresentationMode="@SharedLink" />
                                 </section>
-                            }
                         </div>
+                        <nav class="magazine-page-nav" aria-label="Chapter pages">
+                            <button type="button" class="magazine-text-button" disabled="@(chapterPageIndex == 0)" @onclick="PreviousChapterPage">← Previous</button>
+                            <span>Page @(chapterPageIndex + 1) of @activeChapter.Pages.Count</span>
+                            @if (chapterPageIndex < activeChapter.Pages.Count - 1 || SharedLink)
+                            {
+                                <button type="button" class="magazine-text-button" @onclick="NextChapterPage">
+                                    @(chapterPageIndex == activeChapter.Pages.Count - 1 ? "Guestbook →" : "Next →")
+                                </button>
+                            }
+                        </nav>
                     }
                 }
                 else
                 {
-                    <div class="chapter-photo-grid">
+                    <div class="chapter-photo-grid" @onkeydown:stopPropagation="true">
                         @foreach (var photo in activeChapter.Photos)
                         {
                             <figure class="chapter-photo">
@@ -403,7 +423,7 @@ else
         else if (currentViewIndex == 1)
         {
             <article class="magazine-read-more">
-                <button type="button" class="magazine-text-button" @onclick="() => currentViewIndex = 0">← Back to cover</button>
+                <button type="button" class="magazine-text-button" @onclick="BackToCover">← Back to cover</button>
                 <p class="magazine-eyebrow">The story behind the photographs</p>
                 <h1>@album.Name</h1>
                 @if (string.IsNullOrWhiteSpace(album.Intro))
@@ -420,7 +440,7 @@ else
         }
         else if (currentContentPage is not null)
         {
-            <div class="layout-viewer-page">
+            <div class="layout-viewer-page" @onkeydown:stopPropagation="true">
                 <LayoutPageRenderer AlbumId="@album.Id"
                                     TemplateId="@currentContentPage.TemplateId"
                                     Photos="@currentContentPage.Photos"
@@ -430,6 +450,7 @@ else
                                     PresentationMode="@SharedLink" />
             </div>
         }
+        </div>
 
         @if (SharedLink && isAuthenticated && !showGuestbook && !isPhotoSearchOpen)
         {
@@ -594,6 +615,7 @@ else
     private LayoutPage? currentContentPage;
     private bool canEdit;
     private string? activeChapterId;
+    private int chapterPageIndex;
     private bool isPhotoSearchOpen;
     private string photoSearchQuery = string.Empty;
     private string? searchPreviewPhotoId;
@@ -601,6 +623,10 @@ else
     private bool routeMapInitialized;
     private bool isAuthenticated;
     private bool showFeedback = true;
+    private bool transitionsEnabled = true;
+    private ElementReference transitionElement;
+    private PageTransition? pendingTransition;
+    private bool transitionBackwards;
     private bool showGuestbook;
     private bool guestbookOpenedFromChapter;
     private bool isSavingReaction;
@@ -671,6 +697,22 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (pendingTransition is { } transition)
+        {
+            pendingTransition = null;
+            try
+            {
+                await JS.InvokeVoidAsync("pageTransitions.play", transitionElement, transition.ToString(), transitionBackwards);
+            }
+            catch (JSDisconnectedException)
+            {
+                // The circuit has ended.
+            }
+            catch (JSException exception)
+            {
+                Logger.LogWarning(exception, "Could not animate album navigation. AlbumId: {AlbumId}", Id);
+            }
+        }
         if (routeMapOpen && !routeMapInitialized && album is not null)
         {
             await JS.InvokeVoidAsync("travelMap.initialize");
@@ -1102,17 +1144,25 @@ else
     private void OpenChapter(string chapterId)
     {
         activeChapterId = chapterId;
+        chapterPageIndex = 0;
         routeMapOpen = false;
     }
 
     private void BackToCover()
     {
+        if (activeChapterId is null)
+            QueueTransition(currentViewIndex, 0);
         activeChapterId = null;
         currentViewIndex = 0;
         UpdateCurrentContentPage();
     }
 
-    private void OpenIntroduction() => currentViewIndex = 1;
+    private void OpenIntroduction()
+    {
+        QueueTransition(currentViewIndex, 1);
+        currentViewIndex = 1;
+        UpdateCurrentContentPage();
+    }
     private void OpenRouteMap()
     {
         isPhotoSearchOpen = false;
@@ -1124,11 +1174,17 @@ else
     private void StartAlbum()
     {
         if (albumLayout?.Pages.Any(page => string.IsNullOrWhiteSpace(page.ChapterId)) == true)
+        {
+            QueueTransition(currentViewIndex, 2);
             currentViewIndex = 2;
+        }
         else if (chapters.Count > 0)
-            activeChapterId = chapters[0].Id;
+            OpenChapter(chapters[0].Id);
         else
+        {
+            QueueTransition(currentViewIndex, 1);
             currentViewIndex = 1;
+        }
         UpdateCurrentContentPage();
     }
 
@@ -1257,11 +1313,19 @@ else
             return;
 
         guestbookOpenedFromChapter = activeChapter is not null;
+        if (guestbookOpenedFromChapter && activeChapter is { Mode: AlbumChapterMode.ChapterWithPages, Pages.Count: > 0 } chapter)
+            QueueChapterTransition(chapterPageIndex, chapterPageIndex + 1, chapter.Pages);
+        else if (!guestbookOpenedFromChapter)
+            QueueTransition(currentViewIndex, totalPages);
         showGuestbook = true;
     }
 
     private void CloseGuestbook()
     {
+        if (guestbookOpenedFromChapter && activeChapter is { Mode: AlbumChapterMode.ChapterWithPages, Pages.Count: > 0 } chapter)
+            QueueChapterTransition(chapterPageIndex + 1, chapterPageIndex, chapter.Pages);
+        else if (!guestbookOpenedFromChapter)
+            QueueTransition(totalPages, Math.Min(currentViewIndex, totalPages - 1));
         showGuestbook = false;
         if (guestbookOpenedFromChapter)
             return;
@@ -1272,8 +1336,19 @@ else
 
     private void HandleKeyDown(KeyboardEventArgs args)
     {
-        if (routeMapOpen || activeChapter is not null || isPhotoSearchOpen || searchPreviewPhoto is not null)
+        if (routeMapOpen || isPhotoSearchOpen || searchPreviewPhoto is not null)
             return;
+
+        if (activeChapter is not null)
+        {
+            if (showGuestbook && args.Key is "ArrowLeft" or "ArrowUp")
+                CloseGuestbook();
+            else if (!showGuestbook && args.Key is "ArrowLeft" or "ArrowUp")
+                PreviousChapterPage();
+            else if (!showGuestbook && args.Key is "ArrowRight" or "ArrowDown")
+                NextChapterPage();
+            return;
+        }
 
         if (args.Key is "ArrowLeft" or "ArrowUp")
             PreviousPage();
@@ -1305,6 +1380,7 @@ else
 
         if (currentViewIndex > 0)
         {
+            QueueTransition(currentViewIndex, currentViewIndex - 1);
             currentViewIndex--;
             UpdateCurrentContentPage();
         }
@@ -1312,8 +1388,11 @@ else
 
     private void NextPage()
     {
+        if (showGuestbook)
+            return;
         if (currentViewIndex < totalPages - 1)
         {
+            QueueTransition(currentViewIndex, currentViewIndex + 1);
             currentViewIndex++;
             UpdateCurrentContentPage();
         }
@@ -1329,6 +1408,52 @@ else
             return "The story";
 
         return $"Page {currentViewIndex - 1} of {Math.Max(0, totalPages - 2)}";
+    }
+
+    private void QueueTransition(int from, int to)
+    {
+        var pages = albumLayout?.Pages
+            .Where(page => string.IsNullOrWhiteSpace(page.ChapterId))
+            .OrderBy(page => page.Number).ToArray() ?? [];
+        pendingTransition = transitionsEnabled
+            ? PageTransitions.ForNavigation(album?.DefaultPageTransition ?? PageTransition.None, pages, from, to)
+            : PageTransition.None;
+        transitionBackwards = to < from;
+    }
+
+    private void QueueChapterTransition(int from, int to, IReadOnlyList<LayoutPage> pages)
+    {
+        pendingTransition = transitionsEnabled
+            ? PageTransitions.ForNavigation(album?.DefaultPageTransition ?? PageTransition.None, pages, from + 2, to + 2)
+            : PageTransition.None;
+        transitionBackwards = to < from;
+    }
+
+    private void PreviousChapterPage()
+    {
+        if (activeChapter is not { Mode: AlbumChapterMode.ChapterWithPages } chapter || chapterPageIndex <= 0)
+            return;
+        QueueChapterTransition(chapterPageIndex, chapterPageIndex - 1, chapter.Pages);
+        chapterPageIndex--;
+    }
+
+    private void NextChapterPage()
+    {
+        if (activeChapter is not { Mode: AlbumChapterMode.ChapterWithPages } chapter || chapter.Pages.Count == 0)
+            return;
+        if (chapterPageIndex < chapter.Pages.Count - 1)
+        {
+            QueueChapterTransition(chapterPageIndex, chapterPageIndex + 1, chapter.Pages);
+            chapterPageIndex++;
+        }
+        else if (SharedLink)
+            OpenGuestbook();
+    }
+
+    private void TransitionsPreferenceChanged()
+    {
+        if (!transitionsEnabled)
+            pendingTransition = PageTransition.None;
     }
 
     private string GetPhotoUrl(string photoId) => $"/albums/{album!.Id}/photos/{photoId}/content";
