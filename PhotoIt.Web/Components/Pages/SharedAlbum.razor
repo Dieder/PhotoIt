@@ -21,7 +21,7 @@ else if (album is null)
 }
 else
 {
-    <LayoutViewer Id="@album.Id" SharedLink="true" />
+    <LayoutViewer Id="@album.Id" SharedLink="true" ShareSlug="@Slug" ShareSeed="@Seed" />
 }
 
 @code {

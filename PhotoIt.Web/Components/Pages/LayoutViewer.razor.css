@@ -1155,3 +1155,217 @@
         gap: .3rem;
     }
 }
+
+.album-feedback,
+.album-guestbook {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: clamp(1.25rem, 4vw, 3rem);
+}
+
+.album-feedback-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.album-feedback-heading h2,
+.album-guestbook h1 {
+    margin: 0;
+}
+
+.album-feedback-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+    gap: 1rem;
+}
+
+.album-feedback-card {
+    display: grid;
+    grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr);
+    gap: 1rem;
+    padding: 1rem;
+    border: 1px solid #e4e6e8;
+    border-radius: .75rem;
+    background: #fff;
+}
+
+.album-feedback-photo {
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: .5rem;
+    background: #f0f2f4;
+}
+
+.album-feedback-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.album-feedback-details {
+    min-width: 0;
+}
+
+.album-feedback-details h3 {
+    margin: 0 0 .75rem;
+    overflow-wrap: anywhere;
+    font-size: 1rem;
+}
+
+.album-reaction-summary {
+    display: grid;
+    gap: .4rem;
+    margin: 0 0 .75rem;
+    padding: 0;
+    list-style: none;
+}
+
+.album-reaction-summary li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .6rem;
+    font-size: .9rem;
+}
+
+.album-reactor-names,
+.album-feedback-empty,
+.album-guestbook-intro,
+.album-guestbook-empty {
+    color: #64707a;
+    font-size: .9rem;
+}
+
+.album-reaction-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    gap: .4rem;
+}
+
+.album-reaction-button {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    min-width: 0;
+    padding: .45rem .55rem;
+    border: 1px solid #d5dbe0;
+    border-radius: 999px;
+    background: #fff;
+    color: #26323a;
+    font-size: .82rem;
+    text-align: left;
+}
+
+.album-reaction-button.selected {
+    border-color: #bf3451;
+    background: #fff0f3;
+    box-shadow: 0 0 0 1px #bf3451;
+}
+
+.album-reaction-button:disabled {
+    opacity: .6;
+}
+
+.album-reaction-count {
+    margin-left: auto;
+    color: #52606a;
+    font-variant-numeric: tabular-nums;
+}
+
+.album-feedback-error {
+    margin: 1rem 0 0;
+    color: #a61b2b;
+}
+
+.album-guestbook {
+    max-width: 56rem;
+    min-height: 60vh;
+    margin: clamp(2rem, 7vh, 5rem) auto;
+    border-radius: 1rem;
+    background: #fff;
+    box-shadow: 0 1rem 3rem rgba(23, 33, 43, .08);
+}
+
+.album-guestbook > .magazine-text-button {
+    margin-bottom: 2rem;
+}
+
+.album-guestbook-notes {
+    display: grid;
+    gap: 1rem;
+    margin: 1.5rem 0;
+    padding: 0;
+    list-style: none;
+}
+
+.album-guestbook-notes li {
+    padding: 1rem 1.25rem;
+    border-left: 3px solid #d8cbb2;
+    border-radius: .35rem;
+    background: #fbfaf7;
+}
+
+.album-guestbook-notes blockquote {
+    margin: 0 0 .75rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.album-guestbook-notes p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .6rem;
+    margin: 0;
+    color: #64707a;
+    font-size: .875rem;
+}
+
+.album-guestbook-form {
+    display: grid;
+    gap: .5rem;
+    margin-top: 2rem;
+}
+
+.album-guestbook-form textarea {
+    width: 100%;
+    min-height: 8rem;
+    padding: .75rem;
+    border: 1px solid #b8c0c7;
+    border-radius: .5rem;
+    resize: vertical;
+}
+
+.album-guestbook-form small,
+.album-guestbook-signin {
+    color: #64707a;
+}
+
+.album-guestbook-link {
+    margin-top: 2rem;
+}
+
+@media (max-width: 640px) {
+    .album-feedback,
+    .album-guestbook {
+        padding: 1rem;
+    }
+
+    .album-feedback-card {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .album-feedback-photo {
+        max-width: 16rem;
+    }
+
+    .album-feedback-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .album-reaction-options {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

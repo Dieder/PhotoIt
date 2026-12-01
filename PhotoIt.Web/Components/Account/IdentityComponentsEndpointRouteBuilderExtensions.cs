@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
 using PhotoIt.Web.Components.Account.Pages;
 using PhotoIt.Web.Components.Account.Pages.Manage;
+using PhotoIt.Web.Components.Account;
 using PhotoIt.Web.Data;
 
 namespace Microsoft.AspNetCore.Routing
@@ -28,6 +29,7 @@ namespace Microsoft.AspNetCore.Routing
                 [FromForm] string provider,
                 [FromForm] string returnUrl) =>
             {
+                returnUrl = LocalReturnUrlValidator.Normalize(returnUrl);
                 IEnumerable<KeyValuePair<string, StringValues>> query = [
                     new("ReturnUrl", returnUrl),
                     new("Action", ExternalLogin.LoginCallbackAction)];

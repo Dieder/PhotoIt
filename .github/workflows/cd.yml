@@ -35,6 +35,9 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Validate app settings deployment graph
+        run: python3 infra/test_app_settings_contract.py
+
       - name: Publish
         run: dotnet publish PhotoIt.Web/PhotoIt.Web.csproj --configuration Release --output ./publish
 

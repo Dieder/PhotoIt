@@ -157,13 +157,13 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
   }
 }
 
-// Merge rather than replace settings such as a manually configured bootstrap user.
-resource appSettings 'Microsoft.Web/sites/config@2023-12-01' = {
-  parent: webApp
-  name: 'appsettings'
-  properties: union(
-    list('${webApp.id}/config/appsettings', '2023-12-01').properties,
-    {
+// Read after site creation, outside the nested deployment that writes appsettings.
+module appSettings 'app-settings.bicep' = {
+  name: 'app-settings'
+  params: {
+    webAppName: webApp.name
+    existingSettings: list('${webApp.id}/config/appsettings', '2023-12-01').properties
+    managedSettings: union({
       ASPNETCORE_ENVIRONMENT: 'Development'
       APPLICATIONINSIGHTS_CONNECTION_STRING: appInsights.properties.ConnectionString
       Email__Endpoint: mail.outputs.acsEndpoint
@@ -179,12 +179,11 @@ resource appSettings 'Microsoft.Web/sites/config@2023-12-01' = {
       VisionEngine__TenantId: visionEngineTenantId
       VisionEngine__ClientId: visionEngineClientId
       VisionEngine__ClientSecret: visionEngineClientSecret
-    },
-    !empty(linkedInClientId) && !empty(linkedInClientSecret) ? {
+    }, !empty(linkedInClientId) && !empty(linkedInClientSecret) ? {
       LinkedIn__ClientId: linkedInClientId
       LinkedIn__ClientSecret: linkedInClientSecret
-    } : {}
-  )
+    } : {})
+  }
 }
 
 output webAppName string = webApp.name
