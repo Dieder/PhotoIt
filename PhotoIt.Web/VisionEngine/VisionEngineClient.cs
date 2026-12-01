@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Azure.Core;
 using Azure.Identity;
 using Microsoft.Extensions.Options;
@@ -17,8 +18,12 @@ public sealed class VisionEngineClient
         _http = http;
         _options = options.Value;
         _credential = CreateCredential(_options);
-        if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
-            _http.BaseAddress = new Uri(_options.BaseUrl.TrimEnd('/') + "/");
+        if (Uri.TryCreate(_options.BaseUrl, UriKind.Absolute, out var baseUri) &&
+            baseUri.Scheme == Uri.UriSchemeHttps &&
+            string.IsNullOrEmpty(baseUri.UserInfo))
+        {
+            _http.BaseAddress = new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/");
+        }
     }
 
     public bool IsConfigured => _options.IsConfigured;
@@ -35,64 +40,135 @@ public sealed class VisionEngineClient
             form.Add(part, "files", fileName);
         }
 
-        using var request = await CreateRequestAsync(HttpMethod.Post, "api/image-tasks/inputs", ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, "api/image-tasks/inputs", VisionEngineRequestStage.InputUpload, ct);
         request.Content = form;
-        using var response = await _http.SendAsync(request, ct);
-        await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<List<BlobImageReference>>(VisionEngineJson.Options, ct)
-            ?? throw new InvalidOperationException("VisionEngine returned no input references.");
+        using var response = await SendAsync(request, VisionEngineRequestStage.InputUpload, ct);
+        EnsureSuccess(response, VisionEngineRequestStage.InputUpload);
+        return await ReadJsonAsync<List<BlobImageReference>>(response, VisionEngineRequestStage.InputUpload, ct);
     }
 
     public async Task<ImageTaskStatus> SubmitAsync(ImageTaskSubmission submission, CancellationToken ct)
     {
-        using var request = await CreateRequestAsync(HttpMethod.Post, "api/image-tasks", ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, "api/image-tasks", VisionEngineRequestStage.TaskSubmission, ct);
         request.Content = JsonContent.Create(submission, options: VisionEngineJson.Options);
-        using var response = await _http.SendAsync(request, ct);
-        await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<ImageTaskStatus>(VisionEngineJson.Options, ct)
-            ?? throw new InvalidOperationException("VisionEngine returned no task status.");
+        using var response = await SendAsync(request, VisionEngineRequestStage.TaskSubmission, ct);
+        EnsureSuccess(response, VisionEngineRequestStage.TaskSubmission);
+        return await ReadJsonAsync<ImageTaskStatus>(response, VisionEngineRequestStage.TaskSubmission, ct);
     }
 
     public async Task<ImageTaskStatus?> GetStatusAsync(string taskId, CancellationToken ct)
     {
-        using var request = await CreateRequestAsync(HttpMethod.Get, $"api/image-tasks/{Uri.EscapeDataString(taskId)}", ct);
-        using var response = await _http.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, $"api/image-tasks/{Uri.EscapeDataString(taskId)}", VisionEngineRequestStage.StatusPolling, ct);
+        using var response = await SendAsync(request, VisionEngineRequestStage.StatusPolling, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             return null;
 
-        await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<ImageTaskStatus>(VisionEngineJson.Options, ct);
+        EnsureSuccess(response, VisionEngineRequestStage.StatusPolling);
+        return await ReadJsonAsync<ImageTaskStatus>(response, VisionEngineRequestStage.StatusPolling, ct);
     }
 
     public async Task<(byte[] Content, string ContentType)> DownloadOutputAsync(string taskId, int outputIndex, CancellationToken ct)
     {
-        using var request = await CreateRequestAsync(HttpMethod.Get, $"api/image-tasks/{Uri.EscapeDataString(taskId)}/outputs/{outputIndex}", ct);
-        using var response = await _http.SendAsync(request, ct);
-        await EnsureSuccessAsync(response, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, $"api/image-tasks/{Uri.EscapeDataString(taskId)}/outputs/{outputIndex}", VisionEngineRequestStage.OutputDownload, ct);
+        using var response = await SendAsync(request, VisionEngineRequestStage.OutputDownload, ct);
+        EnsureSuccess(response, VisionEngineRequestStage.OutputDownload);
         return (
-            await response.Content.ReadAsByteArrayAsync(ct),
+            await ReadBytesAsync(response, VisionEngineRequestStage.OutputDownload, ct),
             response.Content.Headers.ContentType?.MediaType ?? "image/png");
     }
 
-    private async Task<HttpRequestMessage> CreateRequestAsync(HttpMethod method, string path, CancellationToken ct)
+    private async Task<HttpRequestMessage> CreateRequestAsync(
+        HttpMethod method,
+        string path,
+        VisionEngineRequestStage stage,
+        CancellationToken ct)
     {
         if (!_options.IsConfigured)
-            throw new InvalidOperationException("The VisionEngine integration is not configured.");
+            throw new VisionEngineException(stage, VisionEngineFailureKind.Configuration);
 
-        var token = await _credential.GetTokenAsync(new TokenRequestContext([_options.Scope!]), ct);
+        AccessToken token;
+        try
+        {
+            token = await _credential.GetTokenAsync(new TokenRequestContext([_options.Scope!]), ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw new VisionEngineException(stage, VisionEngineFailureKind.Authentication, innerException: exception);
+        }
+
         var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
         return request;
     }
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        VisionEngineRequestStage stage,
+        CancellationToken ct)
     {
-        if (response.IsSuccessStatusCode)
-            return;
+        try
+        {
+            return await _http.SendAsync(request, ct);
+        }
+        catch (OperationCanceledException exception) when (!ct.IsCancellationRequested)
+        {
+            throw new VisionEngineException(stage, VisionEngineFailureKind.Timeout, innerException: exception);
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new VisionEngineException(stage, VisionEngineFailureKind.Transport, innerException: exception);
+        }
+    }
 
-        var body = await response.Content.ReadAsStringAsync(ct);
-        throw new InvalidOperationException(
-            $"VisionEngine request failed ({(int)response.StatusCode}): {(body.Length > 300 ? body[..300] : body)}");
+    private static void EnsureSuccess(HttpResponseMessage response, VisionEngineRequestStage stage)
+    {
+        if (!response.IsSuccessStatusCode)
+            throw new VisionEngineException(stage, VisionEngineFailureKind.HttpResponse, (int)response.StatusCode);
+    }
+
+    private static async Task<T> ReadJsonAsync<T>(
+        HttpResponseMessage response,
+        VisionEngineRequestStage stage,
+        CancellationToken ct)
+        where T : class
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<T>(VisionEngineJson.Options, ct)
+                ?? throw new JsonException("VisionEngine returned an empty JSON response.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException exception)
+        {
+            throw new VisionEngineException(stage, VisionEngineFailureKind.Timeout, innerException: exception);
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            throw new VisionEngineException(stage, VisionEngineFailureKind.InvalidResponse, innerException: exception);
+        }
+    }
+
+    private static async Task<byte[]> ReadBytesAsync(HttpResponseMessage response, VisionEngineRequestStage stage, CancellationToken ct)
+    {
+        try
+        {
+            return await response.Content.ReadAsByteArrayAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException exception)
+        {
+            throw new VisionEngineException(stage, VisionEngineFailureKind.Timeout, innerException: exception);
+        }
     }
 
     private static TokenCredential CreateCredential(VisionEngineOptions options) =>
@@ -101,4 +177,60 @@ public sealed class VisionEngineClient
         && !string.IsNullOrWhiteSpace(options.ClientId)
             ? new ClientSecretCredential(options.TenantId, options.ClientId, options.ClientSecret)
             : new DefaultAzureCredential();
+}
+
+public enum VisionEngineRequestStage
+{
+    InputUpload,
+    TaskSubmission,
+    StatusPolling,
+    OutputDownload
+}
+
+public enum VisionEngineFailureKind
+{
+    Configuration,
+    Authentication,
+    HttpResponse,
+    Timeout,
+    Transport,
+    InvalidResponse
+}
+
+public sealed class VisionEngineException : Exception
+{
+    public VisionEngineException(
+        VisionEngineRequestStage stage,
+        VisionEngineFailureKind kind,
+        int? statusCode = null,
+        Exception? innerException = null)
+        : base("A VisionEngine request failed.", innerException)
+    {
+        Stage = stage;
+        Kind = kind;
+        StatusCode = statusCode;
+    }
+
+    public VisionEngineRequestStage Stage { get; }
+    public VisionEngineFailureKind Kind { get; }
+    public int? StatusCode { get; }
+
+    public string UserMessage => Kind switch
+    {
+        VisionEngineFailureKind.Configuration =>
+            "AI photo editing is not configured correctly. Ask an administrator to check the VisionEngine settings.",
+        VisionEngineFailureKind.Authentication =>
+            "AI photo editing could not authenticate. Ask an administrator to verify the VisionEngine app credentials and API permission.",
+        VisionEngineFailureKind.HttpResponse when StatusCode is 401 or 403 =>
+            "AI photo editing is not authorized. Ask an administrator to verify the VisionEngine API permissions.",
+        VisionEngineFailureKind.HttpResponse =>
+            "The AI service could not complete the request. Please try again.",
+        VisionEngineFailureKind.Timeout =>
+            "The AI service timed out. Please try again.",
+        VisionEngineFailureKind.Transport =>
+            "The AI service could not be reached. Please try again.",
+        VisionEngineFailureKind.InvalidResponse =>
+            "The AI service returned an unexpected response. Ask an administrator to check its API contract.",
+        _ => "The AI service could not complete the request. Please try again."
+    };
 }

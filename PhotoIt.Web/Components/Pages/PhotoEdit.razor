@@ -33,7 +33,7 @@ else
 
         @if (!EditService.IsConfigured)
         {
-            <div class="alert alert-warning m-3 mb-0">AI photo editing is not configured for this environment.</div>
+            <div class="alert alert-warning m-3 mb-0">@EditService.ConfigurationError</div>
         }
 
         <div class="photo-edit-body">
@@ -164,7 +164,7 @@ else
     private AlbumPhoto? pending;
     private List<AlbumPhoto> references = [];
     private readonly HashSet<string> selectedReferenceIds = new(StringComparer.OrdinalIgnoreCase);
-    private ImageTaskOperation selectedOperation = ImageTaskOperation.ImproveQuality;
+    private ImageTaskOperation selectedOperation = ImageTaskOperation.Free;
     private string? prompt;
     private string? error;
     private string status = string.Empty;
@@ -174,6 +174,9 @@ else
     private bool isRunning;
     private bool isBusy;
     private CancellationTokenSource? runCts;
+    private string? loadedAlbumId;
+    private string? loadedPhotoId;
+    private int editGeneration;
 
     private bool HasSlot => PageNumber is not null && SlotIndex is not null;
     private PhotoEditOperation selectedDefinition => PhotoEditOperations.Find(selectedOperation) ?? PhotoEditOperations.All[0];
@@ -189,8 +192,32 @@ else
         }
     }
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnParametersSetAsync()
     {
+        if (string.Equals(loadedAlbumId, AlbumId, StringComparison.Ordinal) &&
+            string.Equals(loadedPhotoId, PhotoId, StringComparison.Ordinal))
+            return;
+
+        loadedAlbumId = AlbumId;
+        loadedPhotoId = PhotoId;
+        var generation = ++editGeneration;
+        runCts?.Cancel();
+        selectedOperation = ImageTaskOperation.Free;
+        prompt = null;
+        error = null;
+        status = string.Empty;
+        album = null;
+        original = null;
+        pending = null;
+        references.Clear();
+        selectedReferenceIds.Clear();
+        userId = string.Empty;
+        canEdit = false;
+        isLoading = true;
+
+        if (!EditService.IsConfigured)
+            Logger.LogWarning("AI photo editing is unavailable because VisionEngine configuration is invalid: {ConfigurationError}", EditService.ConfigurationError);
+
         try
         {
             album = await Catalog.GetAsync(AlbumId);
@@ -216,7 +243,8 @@ else
         }
         finally
         {
-            isLoading = false;
+            if (generation == editGeneration)
+                isLoading = false;
         }
     }
 
@@ -249,49 +277,65 @@ else
             return;
         }
 
-        runCts = new CancellationTokenSource();
+        var generation = editGeneration;
+        var editingAlbumId = AlbumId;
+        var editingPhotoId = original.Id;
+        var cancellation = new CancellationTokenSource();
+        runCts = cancellation;
         isRunning = true;
         status = "Starting…";
         try
         {
             if (pending is not null)
             {
-                await EditService.DiscardAsync(AlbumId, pending.Id);
+                await EditService.DiscardAsync(editingAlbumId, pending.Id);
                 pending = null;
             }
 
-            pending = await EditService.RunAsync(
+            var result = await EditService.RunAsync(
                 userId,
-                AlbumId,
-                original.Id,
+                editingAlbumId,
+                editingPhotoId,
                 selectedOperation,
                 prompt!,
                 selectedReferenceIds.ToList(),
                 message => _ = InvokeAsync(() =>
                 {
+                    if (generation != editGeneration)
+                        return;
                     status = message;
                     StateHasChanged();
                 }),
-                runCts.Token);
+                cancellation.Token);
+            if (generation == editGeneration)
+                pending = result;
+            else
+                await EditService.DiscardAsync(editingAlbumId, result.Id);
         }
         catch (OperationCanceledException)
         {
-            error = "The task was cancelled.";
+            if (generation == editGeneration)
+                error = "The task was cancelled.";
         }
         catch (PhotoEditException exception)
         {
-            error = exception.Message;
+            if (generation == editGeneration)
+                error = exception.Message;
         }
         catch (Exception exception)
         {
-            Logger.LogError(exception, "AI edit failed. AlbumId: {AlbumId}, PhotoId: {PhotoId}", AlbumId, PhotoId);
-            error = "Something went wrong while editing the photo. Please try again.";
+            Logger.LogError(exception, "AI edit failed. AlbumId: {AlbumId}, PhotoId: {PhotoId}", editingAlbumId, editingPhotoId);
+            if (generation == editGeneration)
+                error = "Something went wrong while editing the photo. Please try again.";
         }
         finally
         {
-            isRunning = false;
-            runCts?.Dispose();
-            runCts = null;
+            cancellation.Dispose();
+            if (ReferenceEquals(runCts, cancellation))
+            {
+                isRunning = false;
+                runCts = null;
+            }
         }
     }
 
