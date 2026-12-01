@@ -14,44 +14,116 @@
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 
-<PageTitle>Register</PageTitle>
+<PageTitle>Create your PhotoIt account</PageTitle>
 
-<h1>Register</h1>
+<main class="register-page" aria-labelledby="register-title">
+    <section class="register-card">
+        <a class="register-brand" href="/" aria-label="PhotoIt home">
+            <img src="/photoit-logo.png" alt="" />
+            <span>PhotoIt</span>
+        </a>
 
-<div class="row">
-    <div class="col-lg-6">
+        <header class="register-heading">
+            <p class="register-eyebrow">YOUR MEMORIES, WELL KEPT</p>
+            <h1 id="register-title">Join PhotoIt</h1>
+            <p>Create your account</p>
+            <p class="register-description">Bring your travel photos together, shape them into albums, and share the finished story.</p>
+        </header>
+
         <StatusMessage Message="@Message" />
-        <EditForm Model="Input" method="post" OnValidSubmit="RegisterUser" FormName="register">
+
+        <EditForm Model="Input" method="post" OnValidSubmit="RegisterUser" FormName="register" data-register-form>
             <DataAnnotationsValidator />
-            <h2>Create a new account.</h2>
-            <hr />
-            <ValidationSummary class="text-danger" role="alert" />
-            <div class="form-floating mb-3">
-                <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com" />
-                <label for="Input.Email">Email</label>
+            <ValidationSummary class="register-validation-summary text-danger" role="alert" />
+
+            <div class="register-field">
+                <label for="Input.Email" class="form-label">Email address</label>
+                <InputText @bind-Value="Input.Email"
+                           id="Input.Email"
+                           class="form-control register-input"
+                           autocomplete="username"
+                           aria-required="true"
+                           placeholder="name@example.com" />
                 <ValidationMessage For="() => Input.Email" class="text-danger" />
             </div>
-            <div class="form-floating mb-3">
-                <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" placeholder="password" />
-                <label for="Input.Password">Password</label>
+
+            <div class="register-field">
+                <label for="Input.DisplayName" class="form-label">Display name <span>(optional)</span></label>
+                <InputText @bind-Value="Input.DisplayName"
+                           id="Input.DisplayName"
+                           class="form-control register-input"
+                           autocomplete="name"
+                           maxlength="100"
+                           placeholder="How should we address you?" />
+                <ValidationMessage For="() => Input.DisplayName" class="text-danger" />
+            </div>
+
+            <div class="register-field">
+                <label for="Input.Password" class="form-label">Password</label>
+                <div class="input-group">
+                    <InputText type="password"
+                               @bind-Value="Input.Password"
+                               id="Input.Password"
+                               class="form-control register-input register-password-input"
+                               autocomplete="new-password"
+                               aria-required="true"
+                               aria-describedby="password-requirements password-strength-label"
+                               placeholder="Create a password"
+                               data-password-policy />
+                    <button type="button"
+                            class="btn btn-outline-secondary register-password-toggle"
+                            data-password-toggle
+                            aria-controls="Input.Password"
+                            aria-pressed="false"
+                            aria-label="Show password">Show</button>
+                </div>
                 <ValidationMessage For="() => Input.Password" class="text-danger" />
+
+                <div class="register-password-guidance">
+                    <p class="register-guidance-title" id="password-requirements">Your password must include:</p>
+                    <ul class="register-password-rules" aria-live="polite" aria-relevant="text">
+                        <li data-password-rule="length"><span aria-hidden="true">○</span> At least 8 characters <span class="visually-hidden" data-password-rule-state>Not met</span></li>
+                        <li data-password-rule="uppercase"><span aria-hidden="true">○</span> An uppercase letter <span class="visually-hidden" data-password-rule-state>Not met</span></li>
+                        <li data-password-rule="lowercase"><span aria-hidden="true">○</span> A lowercase letter <span class="visually-hidden" data-password-rule-state>Not met</span></li>
+                        <li data-password-rule="number"><span aria-hidden="true">○</span> A number <span class="visually-hidden" data-password-rule-state>Not met</span></li>
+                        <li data-password-rule="symbol"><span aria-hidden="true">○</span> A symbol <span class="visually-hidden" data-password-rule-state>Not met</span></li>
+                    </ul>
+                    <div class="register-strength" aria-label="Password strength">
+                        <div class="register-strength-track" role="progressbar" aria-label="Password strength"
+                             aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" data-password-strength>
+                            <span></span>
+                        </div>
+                        <span id="password-strength-label" class="register-strength-label" aria-live="polite">Not entered</span>
+                    </div>
+                </div>
             </div>
-            <div class="form-floating mb-3">
-                <InputText type="password" @bind-Value="Input.ConfirmPassword" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" placeholder="password" />
-                <label for="Input.ConfirmPassword">Confirm Password</label>
+
+            <div class="register-field">
+                <label for="Input.ConfirmPassword" class="form-label">Confirm password</label>
+                <InputText type="password"
+                           @bind-Value="Input.ConfirmPassword"
+                           id="Input.ConfirmPassword"
+                           class="form-control register-input"
+                           autocomplete="new-password"
+                           aria-required="true"
+                           aria-describedby="password-match-feedback"
+                           placeholder="Enter your password again"
+                           data-password-confirm />
                 <ValidationMessage For="() => Input.ConfirmPassword" class="text-danger" />
+                <p id="password-match-feedback" class="register-match-feedback" aria-live="polite" data-password-match-status>Enter your password again to confirm.</p>
             </div>
-            <button type="submit" class="w-100 btn btn-lg btn-primary">Register</button>
+
+            <button type="submit" class="w-100 btn btn-lg btn-primary register-submit">Create Account</button>
         </EditForm>
-    </div>
-    <div class="col-lg-4 col-lg-offset-2">
-        <section>
-            <h3>Use another service to register.</h3>
-            <hr />
-            <ExternalLoginPicker />
-        </section>
-    </div>
-</div>
+
+        <ExternalLoginPicker />
+
+        <p class="register-signin-prompt">
+            Already have an account?
+            <a href="@SignInUrl">Sign in</a>
+        </p>
+    </section>
+</main>
 
 @code {
     private IEnumerable<IdentityError>? identityErrors;
@@ -61,6 +133,10 @@
 
     [SupplyParameterFromQuery]
     private string? ReturnUrl { get; set; }
+
+    private string SignInUrl => NavigationManager.GetUriWithQueryParameters(
+        "Account/Login",
+        new Dictionary<string, object?> { ["ReturnUrl"] = ReturnUrl });
 
     private string? Message => identityErrors is null ? null : $"Error: {string.Join(", ", identityErrors.Select(error => error.Description))}";
 
@@ -76,6 +152,7 @@
         await UserStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);
         var emailStore = GetEmailStore();
         await emailStore.SetEmailAsync(user, Input.Email, CancellationToken.None);
+        user.DisplayName = string.IsNullOrWhiteSpace(Input.DisplayName) ? null : Input.DisplayName.Trim();
         var result = await UserManager.CreateAsync(user, Input.Password);
 
         if (!result.Succeeded)
@@ -137,8 +214,11 @@
         [Display(Name = "Email")]
         public string Email { get; set; } = "";
 
+        [StringLength(100)]
+        [Display(Name = "Display name")]
+        public string? DisplayName { get; set; }
+
         [Required]
-        [StringLength(100, ErrorMessage = "The {0} must be at least {2} and at max {1} characters long.", MinimumLength = 6)]
         [DataType(DataType.Password)]
         [Display(Name = "Password")]
         public string Password { get; set; } = "";
