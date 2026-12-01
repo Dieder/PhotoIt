@@ -85,6 +85,7 @@ class AppSettingsContractTests(unittest.TestCase):
     def test_cd_passes_both_linkedin_parameters_and_checks_pair(self):
         workflow = (ROOT / ".github" / "workflows" / "cd.yml").read_text(encoding="utf-8")
         for fragment in (
+            "python3 infra/test_app_settings_contract.py",
             "vars.LINKEDIN__CLIENT_ID", "secrets.LINKEDIN__CLIENT_SECRET",
             'linkedInClientId="$LINKEDIN_CLIENT_ID"', 'linkedInClientSecret="$LINKEDIN_CLIENT_SECRET"',
             '[ -n "$LINKEDIN_CLIENT_ID" ] && [ -z "$LINKEDIN_CLIENT_SECRET" ]',

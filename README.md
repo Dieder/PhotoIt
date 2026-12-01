@@ -29,7 +29,7 @@ The web app stores Identity, albums, photo metadata, and layouts in Azure Cosmos
 
 ## Deploying to Azure
 
-`infra/main.bicep` creates a Linux App Service plan and web app (system-assigned managed identity, .NET 10, WebSockets on), a Log Analytics workspace, workspace-based Application Insights, and Azure Communication Services Email resources. It reuses the existing Cosmos DB account `photoitadmin` (same resource group as the deployment) and the existing storage account `saaiagentsworkflow` in `cloud-shell-storage-westeurope`, granting the web app **Storage Blob Data Contributor** on it. The web app's managed identity receives the Communication and Email Service Owner role on the ACS resource. The web app receives `Email__Endpoint` and `Email__Sender` alongside its existing `CosmosdbConnection`, `AzureStorage__*`, and `APPLICATIONINSIGHTS_CONNECTION_STRING` app settings. The included Azure-managed sender domain is intended for development and testing; configure a verified custom domain for production.
+`infra/main.bicep` creates a Linux App Service plan and web app (system-assigned managed identity, .NET 10, WebSockets on), a Log Analytics workspace, workspace-based Application Insights, Azure Communication Services Email resources, and a PhotoIt-owned StorageV2 account with a private `photos` container in the `photoIt` resource group. Cosmos DB account `photoitadmin` is reused in the deployment resource group. Bicep and CD intentionally create no role assignments: an Azure administrator must pre-provision the web app identity's **Storage Blob Data Contributor** grant at the new account only and **Communication and Email Service Owner** at the ACS resource only, using the deployment outputs documented below. The OIDC deployment identity does not need role-assignment permissions. The CD workflow defaults `PHOTO_STORAGE_CUTOVER` to `false`: it first provisions the new account while leaving the app on its existing storage setting so the approved data copy can happen before cutover. Set the Production environment variable to `true` only after the migration verification succeeds; subsequent CD runs keep the app on PhotoIt storage. The workflow no longer deploys into `cloud-shell-storage-westeurope`. The web app receives `Email__Endpoint` and `Email__Sender` alongside `CosmosdbConnection`, `AzureStorage__*`, and `APPLICATIONINSIGHTS_CONNECTION_STRING`. The included Azure-managed sender domain is intended for development and testing; configure a verified custom domain for production.
 
 ```powershell
 az deployment group create -g photoIt --template-file infra\main.bicep `
@@ -71,7 +71,7 @@ Rollback before any writes land in the new account is to set `PHOTO_STORAGE_CUTO
 
 - .NET 10 SDK.
 - An Azure Cosmos DB account and its connection string.
-- An Azure Storage account with Blob data permissions for the app. The app creates the configured private container if it does not exist.
+- An Azure Storage account with Blob data permissions for the app and the configured container provisioned in advance. Bicep provisions the private `photos` container in the PhotoIt-owned account; the application does not create containers.
 - Network access to OpenStreetMap Nominatim for place-name lookup in the route editor.
 
 ## Configuration
@@ -92,8 +92,11 @@ The web app reads settings from `PhotoIt.Web/appsettings.json`, environment vari
 | `VisionEngine:PollIntervalSeconds`, `TimeoutSeconds` | No | Status polling interval (default 3) and maximum wait for an edit (default 300). |
 | `Email:Endpoint` | Yes | HTTPS endpoint of the Azure Communication Services resource. |
 | `Email:Sender` | Yes | Sender address from the linked, verified Azure Communication Services Email domain. |
+| `LinkedIn:ClientId` | No | Public LinkedIn OAuth client ID. LinkedIn sign-in is enabled only when `LinkedIn:ClientSecret` is also configured. |
+| `LinkedIn:ClientSecret` | No | LinkedIn OAuth client secret. Configure as the App Service setting `LinkedIn__ClientSecret`; do not store it in tracked files. The callback path is `/signin-linkedin`; add `https://photoit-web-wzfqlkva36lny.azurewebsites.net/signin-linkedin` as the redirect URI in the LinkedIn developer portal. |
 | `AdminBootstrap:UserId` | No | Optional ASP.NET Core Identity user ID to assign the Administrator role to at startup. Set it only after the account has registered and confirmed its email; remove the setting after the role has been assigned. This is an account identifier, not a password or credential. |
 
+For local development, set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity also needs the Communication and Email Service Owner role on the ACS resource:
 For local development, set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity also needs the Communication and Email Service Owner role on the ACS resource:
 
 ```powershell
@@ -151,4 +154,4 @@ dotnet user-secrets set "photostorageaccountkey" "<storage-account-key>" --proje
 
    Alternatively, run `PhotoIt.AppHost` to launch the Aspire application host and its referenced services.
 
-The app creates the Cosmos DB database and containers at startup. The Azure Blob container and local model are also initialized during startup, so a missing database connection, model files, or available/authorized Azure Storage can prevent the app from starting.
+The app creates the Cosmos DB database and containers at startup. Azure Blob Storage is not contacted when its service is constructed; the configured container must already exist before photo operations. Blob permissions and network access are required when those operations run, but their failures do not block unrelated application startup. A missing database connection or local model files can still prevent startup.

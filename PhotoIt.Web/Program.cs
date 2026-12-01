@@ -10,6 +10,7 @@ using PhotoIt.Web.Components.Account;
 using PhotoIt.Web.Data;
 using PhotoIt.Web.Feedback;
 using PhotoIt.Web.Identity;
+using PhotoIt.Web.Authentication;
 using Microsoft.Extensions.Http;
 using ImageMagick;
 
@@ -73,7 +74,8 @@ builder.Services.AddAuthentication()
     {
         googleOptions.ClientId = googleClientId ?? string.Empty;
         googleOptions.ClientSecret = googleClientSecret ?? string.Empty;
-    });
+    })
+    .AddLinkedInOpenIdConnect(builder.Configuration);
 
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthorization();
@@ -91,16 +93,13 @@ builder.Services.AddAuthentication(options =>
     })
     .AddIdentityCookies();
 
-builder.Services.AddIdentityCore<ApplicationUser>(options =>
-    {
-        options.SignIn.RequireConfirmedAccount = true;
-        options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
-    })
+builder.Services.AddIdentityCore<ApplicationUser>(ApplicationIdentityOptions.Configure)
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<AlbumWebContext>()
     .AddUserStore<CosmosIdentityUserStore>()
     .AddSignInManager()
-    .AddDefaultTokenProviders();
+    .AddDefaultTokenProviders()
+    .AddPhotoItPasswordResetTokenProvider();
 
 builder.Services.AddSingleton(new EmailClient(emailEndpointUri, new DefaultAzureCredential()));
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>, AcsIdentityEmailSender>();
@@ -216,3 +215,17 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+public static class ApplicationIdentityOptions
+{
+    public static void Configure(IdentityOptions options)
+    {
+        options.SignIn.RequireConfirmedAccount = true;
+        options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
+        options.Password.RequiredLength = 8;
+        options.Password.RequireUppercase = true;
+        options.Password.RequireLowercase = true;
+        options.Password.RequireDigit = true;
+        options.Password.RequireNonAlphanumeric = true;
+    }
+}
