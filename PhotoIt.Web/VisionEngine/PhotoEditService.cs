@@ -152,12 +152,13 @@ public sealed class PhotoEditService(
                 _ => "Unknown"
             };
             logger.LogWarning(
-                "VisionEngine task ended at {Stage} ({FailureKind}, HTTP {StatusCode}, terminal state {TerminalState}, error code {ErrorCode}).",
+                "VisionEngine task ended at {Stage} ({FailureKind}, HTTP {StatusCode}, terminal state {TerminalState}, error code {ErrorCode}). OutboundRequestStarted: {OutboundRequestStarted}.",
                 VisionEngineRequestStage.StatusPolling,
                 VisionEngineFailureKind.TerminalState,
                 null,
                 terminalState,
-                errorCode);
+                errorCode,
+                true);
             throw new PhotoEditException("The AI could not process this photo. Try a different prompt or operation.");
         }
 
@@ -247,10 +248,10 @@ public sealed class PhotoEditService(
             await storage.UploadAsync(thumbnailBlobName, new MemoryStream(thumbnails.Create(bytes)), "image/jpeg", ct, overwrite: true);
             photo.ThumbnailBlobName = thumbnailBlobName;
         }
-        catch (ImageMagick.MagickException exception)
+        catch (ImageMagick.MagickException)
         {
             photo.ThumbnailUnavailable = true;
-            logger.LogWarning(exception, "Could not create a thumbnail for AI edit result {PhotoId}", id);
+            logger.LogWarning("Could not create a thumbnail for the AI edit result.");
         }
 
         await catalog.AddPhotoAsync(photo, ct);
