@@ -13,12 +13,6 @@ param appName string = 'photoit'
 @description('Existing Azure Cosmos DB account used by the app (must be in this resource group).')
 param cosmosAccountName string = 'photoitadmin'
 
-@description('Existing storage account that holds album photos until the migration is verified.')
-param storageAccountName string = 'saaiagentsworkflow'
-
-@description('Use the new PhotoIt-owned storage account after the photo migration has been verified.')
-param usePhotoStorage bool = false
-
 @description('Blob container for photos.')
 param photoContainerName string = 'photos'
 
@@ -59,7 +53,6 @@ param visionEngineClientSecret string = ''
 var suffix = uniqueString(resourceGroup().id)
 var webAppName = '${appName}-web-${suffix}'
 var photoStorageAccountName = 'photoit${uniqueString(resourceGroup().id)}'
-var appStorageAccountName = usePhotoStorage ? photoStorageAccountName : storageAccountName
 var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 var acsEmailServiceOwnerRoleId = '09976791-48a7-449e-bb21-39d1a415f350'
 
@@ -183,8 +176,8 @@ module appSettings 'app-settings.bicep' = {
       Email__Endpoint: mail.outputs.acsEndpoint
       Email__Sender: mail.outputs.senderAddress
       CosmosdbConnection: cosmos.listConnectionStrings().connectionStrings[0].connectionString
-      AzureStorage__AccountName: appStorageAccountName
-      AzureStorage__AccountUri: 'https://${appStorageAccountName}.blob.${environment().suffixes.storage}/'
+      AzureStorage__AccountName: photoStorageAccountName
+      AzureStorage__AccountUri: 'https://${photoStorageAccountName}.blob.${environment().suffixes.storage}/'
       AzureStorage__ContainerName: photoContainerName
       Google__ClientId: googleClientId
       Google__ClientSecret: googleClientSecret

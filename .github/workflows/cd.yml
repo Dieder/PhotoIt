@@ -54,7 +54,6 @@ jobs:
         env:
           AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
           AZURE_APP_SERVICE_SKU: ${{ vars.AZURE_APP_SERVICE_SKU }}
-          PHOTO_STORAGE_CUTOVER: ${{ vars.PHOTO_STORAGE_CUTOVER || 'false' }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE__CLIENT_SECRET }}
           LINKEDIN_CLIENT_ID: ${{ vars.LINKEDIN__CLIENT_ID }}
           LINKEDIN_CLIENT_SECRET: ${{ secrets.LINKEDIN__CLIENT_SECRET }}
@@ -65,10 +64,6 @@ jobs:
           VISIONENGINE_TENANT_ID: ${{ vars.VISIONENGINE__TENANTID }}
           VISIONENGINE_CLIENT_ID: ${{ vars.VISIONENGINE__CLIENTID }}
         run: |
-          case "$PHOTO_STORAGE_CUTOVER" in
-            true|false) ;;
-            *) echo "PHOTO_STORAGE_CUTOVER must be true or false"; exit 1 ;;
-          esac
           if { [ -n "$LINKEDIN_CLIENT_ID" ] && [ -z "$LINKEDIN_CLIENT_SECRET" ]; } ||
              { [ -z "$LINKEDIN_CLIENT_ID" ] && [ -n "$LINKEDIN_CLIENT_SECRET" ]; }; then
             echo "Configure both LINKEDIN__CLIENT_ID and LINKEDIN__CLIENT_SECRET, or neither."
@@ -82,7 +77,6 @@ jobs:
             --template-file infra/main.bicep \
             --parameters \
               "${extra[@]}" \
-              usePhotoStorage="$PHOTO_STORAGE_CUTOVER" \
               googleClientId="$GOOGLE_CLIENT_ID" \
               googleClientSecret="$GOOGLE_CLIENT_SECRET" \
               linkedInClientId="$LINKEDIN_CLIENT_ID" \
