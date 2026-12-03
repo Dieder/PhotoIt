@@ -1,15 +1,81 @@
-/* CSS for AlbumDetails component */
+.album-page-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.album-page-heading {
+    min-width: 0;
+}
+
+.album-page-title {
+    margin: 0;
+    font-size: clamp(1.6rem, 3vw, 2.1rem);
+}
+
+.album-page-subtitle {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin: 0.25rem 0 0;
+}
+
+.album-page-album-name {
+    color: #343a40;
+    font-size: 1.15rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.album-page-album-type {
+    color: #6c757d;
+}
+
 .album-toolbar {
     display: flex;
     gap: 1rem;
     flex-wrap: wrap;
+    margin-bottom: 1.5rem;
 }
 
-.album-card {
-    border: 0.15rem solid blue !important;
-    background-color: honeydew;
-    margin-top: 3rem;
-    border-radius: 1rem;
+.album-overview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 1.5rem;
+    padding: 1.5rem;
+    border: 1px solid #dee2e6;
+    border-radius: 0.75rem;
+    background: #fff;
+    box-shadow: 0 0.125rem 0.4rem rgb(0 0 0 / 6%);
+}
+
+.album-cover-column,
+.album-overview-content {
+    min-width: 0;
+}
+
+.album-overview-content {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
+}
+
+.album-overview-heading {
+    display: flex;
+    align-items: center;
+    min-height: 1.75rem;
+}
+
+.album-description {
+    margin: 0;
+    line-height: 1.6;
+}
+
+.album-transition-control {
+    width: min(100%, 28rem);
 }
 
 .toolbar-button {
@@ -57,10 +123,38 @@
         border-color: #dc3545;
     }
 
-.meta-item {
-    padding-top: 0.15rem;
+.album-details-card {
+    margin-top: 1.5rem;
+    border-color: #dee2e6;
+    border-radius: 0.75rem;
 }
+
+.album-details-card h2 {
+    margin: 0 0 1rem;
+    font-size: 1.25rem;
+}
+
+.album-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 1rem;
+    margin: 0;
+}
+
+.meta-item {
+    min-width: 0;
+    padding: 0.75rem;
+    border-radius: 0.5rem;
+    background: #f8f9fa;
+}
+
+.meta-label {
+    margin-bottom: 0.25rem;
+    font-weight: 700;
+}
+
 .meta-value {
+    margin: 0;
     color: #343a40;
     font-weight: 500;
     line-height: 1.5;
@@ -68,13 +162,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .album-card {
+    .album-cover-preview > img {
         transition: none;
     }
 
-        .album-card:hover {
-            transform: none;
-        }
+    .toolbar-button {
+        transition: none;
+    }
 }
 
 .toolbar-button-theme {
@@ -88,17 +182,17 @@
 }
 
 .album-cover-actions {
-    
     display: flex;
-    align-items: center;
-    gap: 1rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
     margin: 0 0 1rem;
 }
 
 .album-cover-preview {
     position: relative;
     width: 100%;
-    min-height: 24rem;
+    min-height: 20rem;
     flex: 1 1 auto;
     overflow: hidden;
     display: grid;
@@ -149,6 +243,7 @@
 
 .album-cover-picker {
     width: min(100%, 24rem);
+    margin-top: 1rem;
 }
 
 .album-cover-picker summary {
@@ -286,18 +381,21 @@
     margin-top: 1.25rem;
 }
 
-.album-meta-section {
-    border-top: 0.15rem solid blue;
-    border-radius: 0.1rem;
-}
+@media (max-width: 767.98px) {
+    .album-page-header {
+        flex-direction: column;
+    }
 
-.album-meta-row {
-    display: flex;    
-    margin: 0.10rem;
-    border-bottom: solid 0.15rem blue;
-    flex-direction: row;
-}
+    .album-overview-grid {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 1rem;
+    }
 
-.meta-label {
-    font-weight:800;
+    .album-cover-preview {
+        min-height: 16rem;
+    }
+
+    .toolbar-button {
+        width: 5.5rem;
+    }
 }
