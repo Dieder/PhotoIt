@@ -1,4 +1,35 @@
-# Azure Deployment Plan
+## Current Plan: Album Details Page
+
+> **Status:** Approved for application changes; deployment not authorized
+
+Generated: 2026-12-03
+
+**Goal:** Improve the `albums/{id}` page hierarchy and scannability as requested:
+- Use “Manage Photo Album” as the page header and show the album name once, with “Travel Album” on the same line.
+- Remove the duplicated album-name heading and opaque `ImageFolderName` value from the UI only; do not change the stored folder name.
+- Group the existing Travelers metadata field, created date, and last-updated date in an “Album Details” card.
+- Keep the cover, description, layout status, page transition, photo search, and existing actions in a clear hierarchy.
+
+**Path:** Modify the existing ASP.NET Core / Blazor application.
+
+**Azure impact:** No Azure resources, deployment, or live settings changes are proposed.
+
+**Requirements:** Existing development/test app, scale unchanged, no incremental Azure cost, and no new compliance requirements (previously confirmed).
+
+**Components and exact files:**
+- `PhotoIt.Web/Components/Pages/AlbumDetails.razor` — page header, album summary, metadata card, and section order.
+- `PhotoIt.Web/Components/Pages/AlbumDetails.razor.css` — responsive layout and metadata styling.
+- `PhotoIt.Web.Tests/AlbumDetailsTests.cs` — focused HTML-renderer regression tests; the existing test project uses ASP.NET Core `HtmlRenderer`.
+
+**Validation:** Run the focused `AlbumDetailsTests` and build through the test project; no deployment.
+
+**Merge handling:** A master merge is already in progress with resolved merge changes staged. Any album-page changes will remain unstaged; do not commit or conclude the merge.
+
+**Approval:** User approved 2026-12-03.
+
+---
+
+# Completed Previous Plan: VisionEngine Diagnostics
 
 > **Status:** Application changes implemented and validated; deployment not authorized
 
