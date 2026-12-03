@@ -12,12 +12,18 @@ public sealed class VisionEngineClient
     private readonly HttpClient _http;
     private readonly VisionEngineOptions _options;
     private readonly TokenCredential _credential;
+    private readonly ILogger<VisionEngineClient> _logger;
 
-    public VisionEngineClient(HttpClient http, IOptions<VisionEngineOptions> options)
+    public VisionEngineClient(
+        HttpClient http,
+        IOptions<VisionEngineOptions> options,
+        ILogger<VisionEngineClient> logger,
+        TokenCredential? credential = null)
     {
         _http = http;
         _options = options.Value;
-        _credential = CreateCredential(_options);
+        _logger = logger;
+        _credential = credential ?? CreateCredential(_options);
         if (Uri.TryCreate(_options.BaseUrl, UriKind.Absolute, out var baseUri) &&
             baseUri.Scheme == Uri.UriSchemeHttps &&
             string.IsNullOrEmpty(baseUri.UserInfo))
@@ -33,11 +39,18 @@ public sealed class VisionEngineClient
         CancellationToken ct)
     {
         using var form = new MultipartFormDataContent();
-        foreach (var (fileName, contentType, content) in files)
+        try
         {
-            var part = new ByteArrayContent(content);
-            part.Headers.ContentType = new MediaTypeHeaderValue(contentType);
-            form.Add(part, "files", fileName);
+            foreach (var (fileName, contentType, content) in files)
+            {
+                var part = new ByteArrayContent(content);
+                part.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+                form.Add(part, "files", fileName);
+            }
+        }
+        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidOperationException or NotSupportedException)
+        {
+            throw LogFailure(VisionEngineRequestStage.InputUpload, VisionEngineFailureKind.RequestConstruction, innerException: exception);
         }
 
         using var request = await CreateRequestAsync(HttpMethod.Post, "api/image-tasks/inputs", VisionEngineRequestStage.InputUpload, ct);
@@ -50,7 +63,14 @@ public sealed class VisionEngineClient
     public async Task<ImageTaskStatus> SubmitAsync(ImageTaskSubmission submission, CancellationToken ct)
     {
         using var request = await CreateRequestAsync(HttpMethod.Post, "api/image-tasks", VisionEngineRequestStage.TaskSubmission, ct);
-        request.Content = JsonContent.Create(submission, options: VisionEngineJson.Options);
+        try
+        {
+            request.Content = JsonContent.Create(submission, options: VisionEngineJson.Options);
+        }
+        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidOperationException or NotSupportedException or JsonException)
+        {
+            throw LogFailure(VisionEngineRequestStage.TaskSubmission, VisionEngineFailureKind.RequestConstruction, innerException: exception);
+        }
         using var response = await SendAsync(request, VisionEngineRequestStage.TaskSubmission, ct);
         EnsureSuccess(response, VisionEngineRequestStage.TaskSubmission);
         return await ReadJsonAsync<ImageTaskStatus>(response, VisionEngineRequestStage.TaskSubmission, ct);
@@ -84,7 +104,7 @@ public sealed class VisionEngineClient
         CancellationToken ct)
     {
         if (!_options.IsConfigured)
-            throw new VisionEngineException(stage, VisionEngineFailureKind.Configuration);
+            throw LogFailure(stage, VisionEngineFailureKind.Configuration);
 
         AccessToken token;
         try
@@ -97,12 +117,21 @@ public sealed class VisionEngineClient
         }
         catch (Exception exception)
         {
-            throw new VisionEngineException(stage, VisionEngineFailureKind.Authentication, innerException: exception);
+            throw LogFailure(stage, VisionEngineFailureKind.Authentication, innerException: exception);
         }
 
-        var request = new HttpRequestMessage(method, path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
-        return request;
+        HttpRequestMessage? request = null;
+        try
+        {
+            request = new HttpRequestMessage(method, path);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+            return request;
+        }
+        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidOperationException)
+        {
+            request?.Dispose();
+            throw LogFailure(stage, VisionEngineFailureKind.RequestConstruction, innerException: exception);
+        }
     }
 
     private async Task<HttpResponseMessage> SendAsync(
@@ -112,25 +141,32 @@ public sealed class VisionEngineClient
     {
         try
         {
+            _logger.LogInformation(
+                "VisionEngine outbound request starting at {Stage}.",
+                stage);
             return await _http.SendAsync(request, ct);
         }
         catch (OperationCanceledException exception) when (!ct.IsCancellationRequested)
         {
-            throw new VisionEngineException(stage, VisionEngineFailureKind.Timeout, innerException: exception);
+            throw LogFailure(stage, VisionEngineFailureKind.Timeout, innerException: exception, outboundRequestStarted: true);
         }
         catch (HttpRequestException exception)
         {
-            throw new VisionEngineException(stage, VisionEngineFailureKind.Transport, innerException: exception);
+            throw LogFailure(stage, VisionEngineFailureKind.Transport, innerException: exception, outboundRequestStarted: true);
         }
     }
 
-    private static void EnsureSuccess(HttpResponseMessage response, VisionEngineRequestStage stage)
+    private void EnsureSuccess(HttpResponseMessage response, VisionEngineRequestStage stage)
     {
         if (!response.IsSuccessStatusCode)
-            throw new VisionEngineException(stage, VisionEngineFailureKind.HttpResponse, (int)response.StatusCode);
+            throw LogFailure(
+                stage,
+                VisionEngineFailureKind.HttpResponse,
+                (int)response.StatusCode,
+                outboundRequestStarted: true);
     }
 
-    private static async Task<T> ReadJsonAsync<T>(
+    private async Task<T> ReadJsonAsync<T>(
         HttpResponseMessage response,
         VisionEngineRequestStage stage,
         CancellationToken ct)
@@ -147,15 +183,15 @@ public sealed class VisionEngineClient
         }
         catch (OperationCanceledException exception)
         {
-            throw new VisionEngineException(stage, VisionEngineFailureKind.Timeout, innerException: exception);
+            throw LogFailure(stage, VisionEngineFailureKind.Timeout, innerException: exception, outboundRequestStarted: true);
         }
         catch (Exception exception) when (exception is JsonException or NotSupportedException)
         {
-            throw new VisionEngineException(stage, VisionEngineFailureKind.InvalidResponse, innerException: exception);
+            throw LogFailure(stage, VisionEngineFailureKind.InvalidResponse, innerException: exception, outboundRequestStarted: true);
         }
     }
 
-    private static async Task<byte[]> ReadBytesAsync(HttpResponseMessage response, VisionEngineRequestStage stage, CancellationToken ct)
+    private async Task<byte[]> ReadBytesAsync(HttpResponseMessage response, VisionEngineRequestStage stage, CancellationToken ct)
     {
         try
         {
@@ -167,8 +203,24 @@ public sealed class VisionEngineClient
         }
         catch (OperationCanceledException exception)
         {
-            throw new VisionEngineException(stage, VisionEngineFailureKind.Timeout, innerException: exception);
+            throw LogFailure(stage, VisionEngineFailureKind.Timeout, innerException: exception, outboundRequestStarted: true);
         }
+    }
+
+    private VisionEngineException LogFailure(
+        VisionEngineRequestStage stage,
+        VisionEngineFailureKind kind,
+        int? statusCode = null,
+        Exception? innerException = null,
+        bool outboundRequestStarted = false)
+    {
+        _logger.LogWarning(
+            "VisionEngine request failed at {Stage} ({FailureKind}, HTTP {StatusCode}). OutboundRequestStarted: {OutboundRequestStarted}.",
+            stage,
+            kind,
+            statusCode,
+            outboundRequestStarted);
+        return new VisionEngineException(stage, kind, statusCode, innerException, outboundRequestStarted);
     }
 
     private static TokenCredential CreateCredential(VisionEngineOptions options) =>
@@ -181,6 +233,8 @@ public sealed class VisionEngineClient
 
 public enum VisionEngineRequestStage
 {
+    Configuration,
+    Validation,
     InputUpload,
     TaskSubmission,
     StatusPolling,
@@ -190,11 +244,15 @@ public enum VisionEngineRequestStage
 public enum VisionEngineFailureKind
 {
     Configuration,
+    Validation,
     Authentication,
+    RequestConstruction,
+    InputPreparation,
     HttpResponse,
     Timeout,
     Transport,
-    InvalidResponse
+    InvalidResponse,
+    TerminalState
 }
 
 public sealed class VisionEngineException : Exception
@@ -203,17 +261,20 @@ public sealed class VisionEngineException : Exception
         VisionEngineRequestStage stage,
         VisionEngineFailureKind kind,
         int? statusCode = null,
-        Exception? innerException = null)
+        Exception? innerException = null,
+        bool outboundRequestStarted = false)
         : base("A VisionEngine request failed.", innerException)
     {
         Stage = stage;
         Kind = kind;
         StatusCode = statusCode;
+        OutboundRequestStarted = outboundRequestStarted;
     }
 
     public VisionEngineRequestStage Stage { get; }
     public VisionEngineFailureKind Kind { get; }
     public int? StatusCode { get; }
+    public bool OutboundRequestStarted { get; }
 
     public string UserMessage => Kind switch
     {
