@@ -164,35 +164,6 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
   }
 }
 
-// Read after site creation, outside the nested deployment that writes appsettings.
-module appSettings 'app-settings.bicep' = {
-  name: 'app-settings'
-  params: {
-    webAppName: webApp.name
-    existingSettings: list('${webApp.id}/config/appsettings', '2023-12-01').properties
-    managedSettings: union({
-      ASPNETCORE_ENVIRONMENT: 'Development'
-      APPLICATIONINSIGHTS_CONNECTION_STRING: appInsights.properties.ConnectionString
-      Email__Endpoint: mail.outputs.acsEndpoint
-      Email__Sender: mail.outputs.senderAddress
-      CosmosdbConnection: cosmos.listConnectionStrings().connectionStrings[0].connectionString
-      AzureStorage__AccountName: photoStorageAccountName
-      AzureStorage__AccountUri: 'https://${photoStorageAccountName}.blob.${environment().suffixes.storage}/'
-      AzureStorage__ContainerName: photoContainerName
-      Google__ClientId: googleClientId
-      Google__ClientSecret: googleClientSecret
-      VisionEngine__BaseUrl: visionEngineBaseUrl
-      VisionEngine__Scope: visionEngineScope
-      VisionEngine__TenantId: visionEngineTenantId
-      VisionEngine__ClientId: visionEngineClientId
-      VisionEngine__ClientSecret: visionEngineClientSecret
-    }, !empty(linkedInClientId) && !empty(linkedInClientSecret) ? {
-      LinkedIn__ClientId: linkedInClientId
-      LinkedIn__ClientSecret: linkedInClientSecret
-    } : {})
-  }
-}
-
 output webAppName string = webApp.name
 output webAppUrl string = 'https://${webApp.properties.defaultHostName}'
 output appInsightsName string = appInsights.name
