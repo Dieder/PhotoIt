@@ -20,7 +20,7 @@ public static class PhotoMetadataReader
 
             var exif = directories.OfType<ExifSubIfdDirectory>().FirstOrDefault();
             var ifd0 = directories.OfType<ExifIfd0Directory>().FirstOrDefault();
-            var gps = directories.FirstOrDefault(directory => directory.Name.Contains("GPS", StringComparison.OrdinalIgnoreCase));
+            var gps = directories.OfType<GpsDirectory>().FirstOrDefault();
 
             if (TryGetDateTime(exif, ExifDirectoryBase.TagDateTimeOriginal, out var dateTaken)
                 || TryGetDateTime(exif, ExifDirectoryBase.TagDateTimeDigitized, out dateTaken)
@@ -51,13 +51,10 @@ public static class PhotoMetadataReader
             if (!string.IsNullOrWhiteSpace(width) && !string.IsNullOrWhiteSpace(height))
                 metadata.Dimensions = $"{width} x {height}";
 
-            if (gps is not null)
+            if (gps?.GetGeoLocation() is { } location)
             {
-                var latitude = TryReadGpsCoordinate(gps, 2, 1, out var lat) ? (double?)lat : null;
-                var longitude = TryReadGpsCoordinate(gps, 4, 3, out var lon) ? (double?)lon : null;
-
-                metadata.Latitude = latitude;
-                metadata.Longitude = longitude;
+                metadata.Latitude = location.Latitude;
+                metadata.Longitude = location.Longitude;
             }
 
         }
@@ -111,55 +108,6 @@ public static class PhotoMetadataReader
                 DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeLocal,
                 out value)
             || DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AllowWhiteSpaces, out value);
-    }
-
-    private static bool TryReadGpsCoordinate(object gpsDirectory, int coordinateTag, int referenceTag, out double coordinate)
-    {
-        coordinate = 0d;
-
-        var descriptionMethod = gpsDirectory.GetType().GetMethod("GetDescription", new[] { typeof(int) });
-        var coordinates = descriptionMethod?.Invoke(gpsDirectory, new object[] { coordinateTag }) as string;
-        var reference = descriptionMethod?.Invoke(gpsDirectory, new object[] { referenceTag }) as string;
-
-        if (string.IsNullOrWhiteSpace(coordinates))
-            return false;
-
-        var valueText = coordinates
-            .Replace("\u00b0", "")
-            .Replace("'", "")
-            .Replace("\"", "")
-            .Replace(" ", "");
-
-        var parts = valueText.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length < 3)
-            return false;
-
-        var degrees = ParseFraction(parts[0]);
-        var minutes = ParseFraction(parts[1]);
-        var seconds = ParseFraction(parts[2]);
-        var decimalValue = degrees + (minutes / 60d) + (seconds / 3600d);
-
-        if (string.Equals(reference, "S", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(reference, "W", StringComparison.OrdinalIgnoreCase))
-        {
-            decimalValue *= -1d;
-        }
-
-        coordinate = decimalValue;
-        return true;
-    }
-
-    private static double ParseFraction(string value)
-    {
-        var parts = value.Split('/', StringSplitOptions.TrimEntries);
-        if (parts.Length == 2 && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var numerator)
-            && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var denominator)
-            && denominator != 0)
-        {
-            return numerator / denominator;
-        }
-
-        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var result) ? result : 0d;
     }
 
     private static int? ParsePixelDimension(string? value)

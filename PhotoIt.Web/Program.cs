@@ -8,6 +8,7 @@ using PhotoIt.Data;
 using PhotoIt.Web.Components;
 using PhotoIt.Web.Components.Account;
 using PhotoIt.Web.Data;
+using PhotoIt.Web.Feedback;
 using PhotoIt.Web.Identity;
 using PhotoIt.Web.Authentication;
 using Microsoft.Extensions.Http;
@@ -40,7 +41,10 @@ builder.Services.AddRazorComponents()
 builder.Services.AddOutputCache();
 builder.Services.AddSingleton<IPhotoItContextFactory, AlbumWebContextFactory>();
 builder.Services.AddSingleton<AlbumCatalog>();
+builder.Services.AddSingleton<AlbumFeedbackCatalog>();
+builder.Services.AddScoped<AlbumFeedbackService>();
 builder.Services.AddSingleton<PhotoThumbnailService>();
+builder.Services.AddSingleton<RawPhotoConverter>();
 
 builder.Services.AddHttpClient<NominatimClient>();
 builder.Services.Configure<PhotoIt.Web.VisionEngine.VisionEngineOptions>(
@@ -79,6 +83,7 @@ builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AdminRoleBootstrapper>();
+builder.Services.AddScoped<AdminService>();
 
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
 

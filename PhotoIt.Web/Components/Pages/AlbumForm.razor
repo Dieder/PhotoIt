@@ -40,6 +40,7 @@
                 </div>
             }
 
+            <fieldset disabled="@isSaving" aria-busy="@isSaving">
             <section class="album-form-section">
                 <div class="album-section-heading">
                     <div>
@@ -177,6 +178,10 @@
                 </div>
             </section>
 
+            </fieldset>
+            <div class="mx-4">
+                <PhotoBusyIndicator Busy="@isSaving" Status="Saving album…" />
+            </div>
             <footer class="album-form-footer">
                 <a class="btn btn-light album-cancel-button"
                    href="@(ActionsAtTop ? $"/albums/{Model.Id}" : "/albums")">
@@ -184,7 +189,7 @@
                 </a>
 
                 <button class="btn btn-primary album-submit-button"
-                        type="submit">
+                        type="submit" disabled="@isSaving">
                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M5 12.5l4.5 4.5L19 7"
                               stroke="currentColor" stroke-width="2"
@@ -213,6 +218,7 @@
 
     private string? errorMessage;
     private string? metadataValidationMessage;
+    private bool isSaving;
     private AuthenticationState authenticationState;
     private AlbumTypeDefinition SelectedAlbumType => AlbumTypeCatalog.Get(Model.AlbumType);
 
@@ -246,6 +252,24 @@
     }
 
     private async Task SaveAsync()
+    {
+        if (isSaving)
+            return;
+
+        isSaving = true;
+        try
+        {
+            StateHasChanged();
+            await Task.Yield();
+            await SaveCoreAsync();
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task SaveCoreAsync()
     {
         Model.AlbumType = SelectedAlbumType.Id;
         metadataValidationMessage = AlbumTypeCatalog.ValidateValues(
@@ -325,6 +349,7 @@
             album.ShowRouteOnCover = Model.ShowRouteOnCover;
             album.UseChapterTitles = Model.UseChapterTitles;
             album.DefaultChapterMode = Model.DefaultChapterMode;
+            album.DefaultPageTransition = Model.DefaultPageTransition;
             album.Chapters = Model.Chapters;
 
             try

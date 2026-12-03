@@ -21,7 +21,7 @@ else if (album is null)
 }
 else
 {
-    <LayoutViewer Id="@album.Id" SharedLink="true" />
+    <LayoutViewer Id="@album.Id" SharedLink="true" ShareSlug="@Slug" ShareSeed="@Seed" />
 }
 
 @code {
@@ -39,6 +39,8 @@ else
         try
         {
             album = await Catalog.GetSharedAsync(Slug, Seed);
+            if (album is not null)
+                await Catalog.RecordSharedLinkViewAsync(album.Id);
         }
         finally
         {

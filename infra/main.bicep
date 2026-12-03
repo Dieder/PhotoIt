@@ -13,9 +13,6 @@ param appName string = 'photoit'
 @description('Existing Azure Cosmos DB account used by the app (must be in this resource group).')
 param cosmosAccountName string = 'photoitadmin'
 
-@description('Keep the app on the shared source account until the PhotoIt ALBUM-* blobs have been copied and verified.')
-param usePhotoStorage bool = false
-
 @description('Blob container for photos.')
 param photoContainerName string = 'photos'
 
@@ -29,6 +26,13 @@ param googleClientId string = ''
 @secure()
 @description('Google OAuth client secret.')
 param googleClientSecret string = ''
+
+@description('LinkedIn OpenID Connect client ID. Supply both LinkedIn parameters to update them; otherwise existing settings are preserved.')
+param linkedInClientId string = ''
+
+@secure()
+@description('LinkedIn OpenID Connect client secret.')
+param linkedInClientSecret string = ''
 
 @description('Base URL of the VisionEngine API used for AI photo editing. Leave empty to disable the feature.')
 param visionEngineBaseUrl string = ''
@@ -49,7 +53,6 @@ param visionEngineClientSecret string = ''
 var suffix = uniqueString(resourceGroup().id)
 var webAppName = '${appName}-web-${suffix}'
 var photoStorageAccountName = 'photoit${uniqueString(resourceGroup().id)}'
-var appStorageAccountName = usePhotoStorage ? photoStorageAccountName : 'saaiagentsworkflow'
 var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 var acsEmailServiceOwnerRoleId = '09976791-48a7-449e-bb21-39d1a415f350'
 
@@ -71,9 +74,23 @@ resource photoStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   }
 }
 
-resource photoBlobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' existing = {
+// Browser uploads PUT directly to Blob Storage with a backend-issued SAS from the app origin.
+resource photoBlobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
   parent: photoStorage
   name: 'default'
+  properties: {
+    cors: {
+      corsRules: [
+        {
+          allowedOrigins: ['https://${webApp.properties.defaultHostName}']
+          allowedMethods: ['PUT', 'OPTIONS']
+          allowedHeaders: ['content-type', 'x-ms-blob-type', 'x-ms-version']
+          exposedHeaders: ['x-ms-request-id', 'x-ms-version', 'etag']
+          maxAgeInSeconds: 3600
+        }
+      ]
+    }
+  }
 }
 
 resource photoContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
@@ -143,68 +160,6 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
       webSocketsEnabled: true // Required by Blazor Server
       ftpsState: 'Disabled'
       minTlsVersion: '1.2'
-      appSettings: [
-        {
-          name: 'ASPNETCORE_ENVIRONMENT'
-          value: 'Development'
-        }
-        {
-          name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
-          value: appInsights.properties.ConnectionString
-        }
-        {
-          name: 'Email__Endpoint'
-          value: mail.outputs.acsEndpoint
-        }
-        {
-          name: 'Email__Sender'
-          value: mail.outputs.senderAddress
-        }
-        {
-          name: 'CosmosdbConnection'
-          value: cosmos.listConnectionStrings().connectionStrings[0].connectionString
-        }
-        {
-          name: 'AzureStorage__AccountName'
-          value: appStorageAccountName
-        }
-        {
-          name: 'AzureStorage__AccountUri'
-          value: 'https://${appStorageAccountName}.blob.${environment().suffixes.storage}/'
-        }
-        {
-          name: 'AzureStorage__ContainerName'
-          value: photoContainerName
-        }
-        {
-          name: 'Google__ClientId'
-          value: googleClientId
-        }
-        {
-          name: 'Google__ClientSecret'
-          value: googleClientSecret
-        }
-        {
-          name: 'VisionEngine__BaseUrl'
-          value: visionEngineBaseUrl
-        }
-        {
-          name: 'VisionEngine__Scope'
-          value: visionEngineScope
-        }
-        {
-          name: 'VisionEngine__TenantId'
-          value: visionEngineTenantId
-        }
-        {
-          name: 'VisionEngine__ClientId'
-          value: visionEngineClientId
-        }
-        {
-          name: 'VisionEngine__ClientSecret'
-          value: visionEngineClientSecret
-        }
-      ]
     }
   }
 }

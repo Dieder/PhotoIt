@@ -1,0 +1,36 @@
+@if (Busy)
+{
+    <div class="photo-busy" role="status" aria-live="polite" aria-atomic="true">
+        <div class="photo-busy-art" aria-hidden="true">
+            <div class="photo-busy-orbit">
+                @for (var index = 0; index < 4; index++)
+                {
+                    var url = index < ThumbnailUrls.Count ? ThumbnailUrls[index] : null;
+                    <div class="photo-busy-position photo-busy-position-@index">
+                        <div class="photo-busy-card">
+                            @if (!string.IsNullOrWhiteSpace(url) && !failedUrls.Contains(url))
+                            {
+                                <img src="@url" alt="" @onerror="() => failedUrls.Add(url)" />
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="photo-busy-center">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M7 18H6a4 4 0 0 1-.4-8A6.5 6.5 0 0 1 18 9a4.5 4.5 0 0 1 0 9h-1M12 19V11m0 0-3 3m3-3 3 3"
+                          stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            </div>
+        </div>
+        <strong>@Status</strong>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public string Status { get; set; } = string.Empty;
+    [Parameter] public IReadOnlyList<string> ThumbnailUrls { get; set; } = Array.Empty<string>();
+
+    private readonly HashSet<string> failedUrls = new(StringComparer.Ordinal);
+}

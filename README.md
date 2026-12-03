@@ -5,9 +5,12 @@ Photo It is a .NET 10 Blazor application for organizing travel photos into album
 ## Features
 
 - Create and edit albums with a name, description, and Markdown introduction.
-- Upload and manage album photos. Images are stored in Azure Blob Storage; the app extracts available EXIF metadata such as capture date, camera, and GPS coordinates.
+- Upload and manage album photos. Sony ARW files are decoded at full resolution and converted to JPEG during upload; available camera, capture-date, and GPS EXIF is retained in the JPEG and extracted for the album catalog. Orientation is normalized and stored dimensions reflect the converted image; RAW pixel/preview offsets are not copied.
 - Design multi-page album layouts with a title/cover page, selectable page templates, and draggable photos; preview the result as a presentation.
+- Set an album's default page transition on its details page, and override it for each layout page (including explicitly choosing None). The outgoing page controls the next edge; backward navigation reverses that edge. Chapter layouts are viewed one page at a time.
+- Signed-in viewers can temporarily change feedback visibility and page transitions in Preferences. These choices last only for the current viewing session; system reduced-motion settings always suppress transitions.
 - Create a share link for an album layout so it can be viewed without signing in.
+- Signed-in shared-album viewers can leave one replaceable reaction per photo; visitors with the share link can read the guestbook, and signed-in viewers can add notes up to 500 characters.
 - Edit a trip route by entering places and transport types; place names are resolved using OpenStreetMap Nominatim.
 - Use ASP.NET Core Identity for account and album-owner features.
 
@@ -51,7 +54,7 @@ az role assignment create --assignee-object-id <appServicePrincipalId> --assigne
 
 Wait for Azure RBAC propagation, then verify the app can access its new storage account and ACS email service. These are administrator-run commands; CD never runs them.
 
-Before migration, confirm the Production environment variable `PHOTO_STORAGE_CUTOVER` is `false`, capture the new account name from the deployment output, and schedule a write freeze for album photo operations. Pause uploads, edits, deletes, and any background photo writes for the copy and final verification; Cosmos DB photo metadata is not migrated or rewritten. The blob names remain unchanged, so existing Cosmos metadata continues to resolve photos after the app points at the new account.
+Because a failed deployment can leave partial resources or assignments, an Azure administrator must first inspect the actual deployment and role assignments at these exact scopes, then create only any missing grants using the emitted values. The storage grant is scoped to the new PhotoIt storage account only; never grant the web app identity access to the shared source account. The email role is scoped to the ACS resource. The OIDC deployment identity is not granted any role-assignment rights:
 
 The operator running the migration needs `Storage Blob Data Reader` on the source `saaiagentsworkflow` account/container and at least `Storage Blob Data Reader` on the destination for dry-run; `Storage Blob Data Contributor` on the destination is needed for execution. These are temporary/operator prerequisites, separate from the web app identity grant. Authenticate with `DefaultAzureCredential` (for example, an authorized Azure CLI sign-in). Do not grant the web app identity access to the shared source account. Restore the .NET dependencies before running:
 
@@ -62,15 +65,15 @@ dotnet run --project infra\PhotoIt.StorageMigration -- --destination-account <ph
 
 The first command is read-only and is the default behavior. Review its aggregate counts before running the second command. The tool is fixed to source `saaiagentsworkflow` / container `photos`, lists only blob names beginning exactly with `ALBUM-`, refuses to overwrite conflicting destination blobs, preserves names, content headers, user metadata, and blob tags, then verifies counts and properties (and SHA-256 content where the source has no stored content hash). It does not create the destination container, print individual blob names, alter the source, or delete anything. A cancelled/failed run may leave completed copies at the destination; re-running is safe only when existing matching blobs verify and there are no unrelated destination `ALBUM-*` blobs. Verification reads blob content and may incur storage transaction/transfer charges.
 
-After the execute run reports verification passed, run the dry-run again and confirm the source count equals the destination count and `Blobs to copy` is zero. Only then set the Production environment variable `PHOTO_STORAGE_CUTOVER=true` and run the CD workflow to switch the app settings. Smoke-test album listing, photo thumbnails/content, and an upload before ending the write freeze. Keep the shared source account and all its data untouched.
+After the execute run reports verification passed, run the dry-run again and confirm the source count equals the destination count and `Blobs to copy` is zero. The app always uses the PhotoIt destination account, so no environment variable is needed to switch storage. Smoke-test album listing, photo thumbnails/content, and an upload before ending the write freeze. Keep the shared source account and all its data untouched.
 
-Rollback before any writes land in the new account is to set `PHOTO_STORAGE_CUTOVER=false` and redeploy; the source remains intact. After new writes begin, do not simply switch back: first pause writes and reconcile any new/changed PhotoIt blobs with a separately reviewed, prefix-scoped reverse copy, verify it, and only then switch back. Never delete source or destination blobs as part of rollback.
+There is no configuration rollback to the shared source account. After writes begin in the PhotoIt account, do not point the app back at the source: first pause writes and reconcile any new/changed PhotoIt blobs with a separately reviewed, prefix-scoped reverse copy, verify it, and only then consider a separately reviewed recovery plan. Never delete source or destination blobs as part of rollback.
 
 ## Requirements
 
 - .NET 10 SDK.
 - An Azure Cosmos DB account and its connection string.
-- An Azure Storage account with Blob data permissions for the app. The app creates the configured private container if it does not exist.
+- An Azure Storage account with Blob data permissions for the app and the configured container provisioned in advance. Bicep provisions the private `photos` container in the PhotoIt-owned account; the application does not create containers.
 - Network access to OpenStreetMap Nominatim for place-name lookup in the route editor.
 
 ## Configuration
@@ -95,11 +98,8 @@ The web app reads settings from `PhotoIt.Web/appsettings.json`, environment vari
 | `LinkedIn:ClientSecret` | No | LinkedIn OAuth client secret. Configure as the App Service setting `LinkedIn__ClientSecret`; do not store it in tracked files. The callback path is `/signin-linkedin`; add `https://photoit-web-wzfqlkva36lny.azurewebsites.net/signin-linkedin` as the redirect URI in the LinkedIn developer portal. |
 | `AdminBootstrap:UserId` | No | Optional ASP.NET Core Identity user ID to assign the Administrator role to at startup. Set it only after the account has registered and confirmed its email; remove the setting after the role has been assigned. This is an account identifier, not a password or credential. |
 
-For local development, configure `AzureStorage:AccountName` with a PhotoIt-owned account in user secrets or environment variables; the checked-in defaults intentionally do not select the shared source account. Also set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity needs the Communication and Email Service Owner role on the ACS resource:
-
-```powershell
-dotnet user-secrets set "AzureStorage:AccountName" "<photoit-storage-account>" --project PhotoIt.Web\PhotoIt.Web.csproj
-```
+For local development, set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity also needs the Communication and Email Service Owner role on the ACS resource:
+For local development, set `Email:Endpoint` and `Email:Sender` with user secrets on `PhotoIt.Web`. The signed-in developer identity also needs the Communication and Email Service Owner role on the ACS resource:
 
 ```powershell
 dotnet user-secrets set "Email:Endpoint" "https://<acs-resource>.communication.azure.com" --project PhotoIt.Web\PhotoIt.Web.csproj
@@ -107,6 +107,8 @@ dotnet user-secrets set "Email:Sender" "DoNotReply@<verified-domain>" --project 
 ```
 
 To bootstrap the first administrator, register and confirm the account, then set `AdminBootstrap:UserId` to that account's Identity user ID using local user secrets or protected deployment configuration. The app creates the `Administrator` role and assigns it to that account at startup; remove the setting once assignment succeeds. No administrator password or credentials are stored in the application configuration.
+
+Administrators can lock and unlock other accounts in `/admin`, but cannot lock their own account. The current account's Lock action is disabled with an explanation, and the service rejects self-lock requests using the authenticated Identity user ID. Unlocking the current account remains permitted.
 
 ### AI photo editing
 
@@ -156,4 +158,4 @@ dotnet user-secrets set "photostorageaccountkey" "<storage-account-key>" --proje
 
    Alternatively, run `PhotoIt.AppHost` to launch the Aspire application host and its referenced services.
 
-The app creates the Cosmos DB database and containers at startup. The Azure Blob container and local model are also initialized during startup, so a missing database connection, model files, or available/authorized Azure Storage can prevent the app from starting.
+The app creates the Cosmos DB database and containers at startup. Azure Blob Storage is not contacted when its service is constructed; the configured container must already exist before photo operations. Blob permissions and network access are required when those operations run, but their failures do not block unrelated application startup. A missing database connection or local model files can still prevent startup.

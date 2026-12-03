@@ -138,6 +138,7 @@
 
             let completion = { uploadedCount: 0, failures: [] };
             if (completedFiles.length > 0) {
+                await dotnet.invokeMethodAsync("UploadProcessing");
                 completion = await requestJson(`/api/albums/${encodeURIComponent(albumId)}/uploads/complete`, {
                     files: completedFiles
                 });

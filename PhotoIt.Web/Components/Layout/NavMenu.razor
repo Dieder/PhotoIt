@@ -57,6 +57,15 @@
             </Authorized>
         </AuthorizeView>
 
+        <AuthorizeView Roles="Administrator">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin">
+                    <span class="nav-icon bi bi-shield-lock" aria-hidden="true"></span>
+                    <span>Administration</span>
+                </NavLink>
+            </div>
+        </AuthorizeView>
+
         <div class="nav-kicker px-3 mt-4">Inside an album</div>
         <div class="nav-item px-3">
             <span class="nav-note">

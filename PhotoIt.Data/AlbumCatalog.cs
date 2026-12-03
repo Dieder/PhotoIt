@@ -16,6 +16,86 @@ public sealed class AlbumCatalog
     {
         await using var db = _contextFactory.CreateDbContext();
         return await db.Set<Album>().AsNoTracking()
+            .Where(album => !album.IsHidden)
+            .OrderByDescending(album => album.UpdatedUtc)
+            .ToListAsync(ct);
+    }
+
+    public async Task<AlbumHomeSummary> GetHomeSummaryAsync(
+        string ownerId,
+        int recentAlbumLimit = 6,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(recentAlbumLimit);
+
+        await using var db = _contextFactory.CreateDbContext();
+        var albums = await db.Set<Album>().AsNoTracking()
+            .Where(album => album.UserId == ownerId && !album.IsHidden)
+            .OrderByDescending(album => album.UpdatedUtc)
+            .Select(album => new HomeAlbumProjection(
+                album.Id,
+                album.Name,
+                album.UpdatedUtc))
+            .ToListAsync(ct);
+
+        if (albums.Count == 0)
+            return new AlbumHomeSummary(0, 0, 0, []);
+
+        var albumIds = albums.Select(album => album.Id).ToArray();
+        var photos = await db.Set<AlbumPhoto>().AsNoTracking()
+            .Where(photo => photo.UserId == ownerId && albumIds.Contains(photo.AlbumId))
+            .Select(photo => new AlbumPhoto
+            {
+                Id = photo.Id,
+                AlbumId = photo.AlbumId,
+                UserId = photo.UserId,
+                OriginalFileName = photo.OriginalFileName,
+                ContentType = photo.ContentType,
+                Length = photo.Length,
+                IsPendingEdit = photo.IsPendingEdit
+            })
+            .ToListAsync(ct);
+
+        var originalPhotos = photos
+            .Where(photo => !photo.IsPendingEdit && !PhotoType.IsVideo(photo))
+            .ToArray();
+        var recentAlbums = albums.Take(recentAlbumLimit).ToArray();
+        var recentAlbumIds = recentAlbums.Select(album => album.Id).ToArray();
+        var layouts = await db.Set<ViewableAlbumLayout>().AsNoTracking()
+            .Where(layout => recentAlbumIds.Contains(layout.AlbumId))
+            .Select(layout => new { layout.AlbumId, layout.CoverPhotoId })
+            .ToListAsync(ct);
+        var photoIdsByAlbum = originalPhotos
+            .GroupBy(photo => photo.AlbumId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(photo => photo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                StringComparer.OrdinalIgnoreCase);
+        var coverPhotoIds = layouts
+            .Where(layout => !string.IsNullOrWhiteSpace(layout.CoverPhotoId)
+                && photoIdsByAlbum.TryGetValue(layout.AlbumId, out var photoIds)
+                && photoIds.Contains(layout.CoverPhotoId))
+            .ToDictionary(
+                layout => layout.AlbumId,
+                layout => layout.CoverPhotoId!,
+                StringComparer.OrdinalIgnoreCase);
+
+        return new AlbumHomeSummary(
+            albums.Count,
+            originalPhotos.Length,
+            originalPhotos.Sum(photo => Math.Max(0, photo.Length)),
+            recentAlbums.Select(album => new RecentAlbumSummary(
+                album.Id,
+                album.Name,
+                album.UpdatedUtc,
+                coverPhotoIds.GetValueOrDefault(album.Id))).ToArray());
+    }
+
+    public async Task<IReadOnlyList<Album>> ListAllAsync(CancellationToken ct = default)
+    {
+        await using var db = _contextFactory.CreateDbContext();
+        return await db.Set<Album>().AsNoTracking()
             .OrderByDescending(album => album.UpdatedUtc)
             .ToListAsync(ct);
     }
@@ -24,6 +104,15 @@ public sealed class AlbumCatalog
     {
         await using var db = _contextFactory.CreateDbContext();
         return await db.Set<Album>().AsNoTracking().FirstOrDefaultAsync(album => album.Id == id, ct);
+    }
+
+    public async Task<Album?> GetOwnedAsync(string ownerId, string albumId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(albumId);
+        await using var db = _contextFactory.CreateDbContext();
+        return await db.Set<Album>().AsNoTracking()
+            .FirstOrDefaultAsync(album => album.UserId == ownerId && album.Id == albumId, ct);
     }
 
     public async Task<string[]> PhotoIdsAsync(string albumId, CancellationToken ct = default)
@@ -43,7 +132,36 @@ public sealed class AlbumCatalog
 
         await using var db = _contextFactory.CreateDbContext();
         return await db.Set<Album>().AsNoTracking()
-            .FirstOrDefaultAsync(album => album.ShareSlug == normalizedSlug && album.ShareSeed == seed, ct);
+            .FirstOrDefaultAsync(album =>
+                !album.IsHidden &&
+                album.ShareSlug == normalizedSlug &&
+                album.ShareSeed == seed, ct);
+    }
+
+    public async Task<bool> RecordSharedLinkViewAsync(string albumId, CancellationToken ct = default)
+    {
+        await using var db = _contextFactory.CreateDbContext();
+        var album = await db.Set<Album>().FirstOrDefaultAsync(album => album.Id == albumId, ct);
+        if (album is null || album.IsHidden)
+            return false;
+
+        album.ViewCount++;
+        album.LastViewedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> SetHiddenAsync(string albumId, bool isHidden, CancellationToken ct = default)
+    {
+        await using var db = _contextFactory.CreateDbContext();
+        var album = await db.Set<Album>().FirstOrDefaultAsync(album => album.Id == albumId, ct);
+        if (album is null)
+            return false;
+
+        album.IsHidden = isHidden;
+        album.UpdatedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     public async Task EnsureShareLinkAsync(Album album, CancellationToken ct = default)
@@ -73,6 +191,8 @@ public sealed class AlbumCatalog
     public async Task CreateAsync(Album album, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(album);
+        if (!Enum.IsDefined(album.DefaultPageTransition))
+            throw new ArgumentException("Invalid album page transition.", nameof(album));
         album.Id = Guid.NewGuid().ToString("N");
         album.CreatedUtc = DateTime.UtcNow;
         album.UpdatedUtc = album.CreatedUtc;
@@ -85,6 +205,8 @@ public sealed class AlbumCatalog
     public async Task<bool> UpdateAsync(Album album, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(album);
+        if (!Enum.IsDefined(album.DefaultPageTransition))
+            throw new ArgumentException("Invalid album page transition.", nameof(album));
         album.ImageFolderName = NormalizeFolderName(album.ImageFolderName);
         album.UpdatedUtc = DateTime.UtcNow;
         await using var db = _contextFactory.CreateDbContext();
@@ -295,6 +417,8 @@ public sealed class AlbumCatalog
     public async Task SaveLayoutAsync(ViewableAlbumLayout layout, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(layout);
+        if (layout.Pages.Any(page => page.Transition is { } transition && !Enum.IsDefined(transition)))
+            throw new ArgumentException("Invalid page transition.", nameof(layout));
         if (string.IsNullOrWhiteSpace(layout.AlbumId))
             throw new ArgumentException("AlbumId is required.", nameof(layout));
 
@@ -425,5 +549,8 @@ public sealed class AlbumCatalog
                     slot.Zoom = Math.Clamp(slot.Zoom, 1d, 3d);
             }
         }
+
     }
+
+    private sealed record HomeAlbumProjection(string Id, string Name, DateTime UpdatedUtc);
 }

@@ -7,7 +7,7 @@ public static class PhotoUploadRules
 
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".rw2"
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".rw2", ".arw"
     };
 
     public static bool IsValidBatchFileCount(int count) => count is > 0 and <= MaxBatchFileCount;
@@ -32,12 +32,28 @@ public static class PhotoUploadRules
         }
         else if (!string.IsNullOrWhiteSpace(contentType)
             && !contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(contentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(contentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase)
+            && !(string.Equals(extension, ".arw", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(contentType, "application/x-sony-arw", StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidOperationException("Photo files must have an image content type.");
         }
 
         return extension.ToLowerInvariant();
+    }
+
+    public static bool IsRawPhoto(string extension) =>
+        string.Equals(extension, ".arw", StringComparison.OrdinalIgnoreCase);
+
+    public static string GetStoredFileExtension(string extension) =>
+        IsRawPhoto(extension) ? ".jpg" : extension.ToLowerInvariant();
+
+    public static string GetStoredFileName(string fileName)
+    {
+        var safeFileName = Path.GetFileName(fileName.Replace('\\', '/'));
+        return IsRawPhoto(Path.GetExtension(safeFileName))
+            ? Path.ChangeExtension(safeFileName, ".jpg")
+            : safeFileName;
     }
 
     public static string GetContentType(string extension) => extension.ToLowerInvariant() switch
@@ -49,6 +65,7 @@ public static class PhotoUploadRules
         ".tif" or ".tiff" => "image/tiff",
         ".webp" => "image/webp",
         ".rw2" => "image/x-panasonic-rw2",
+        ".arw" => "application/octet-stream",
         ".mp4" => "video/mp4",
         _ => throw new InvalidOperationException($"File type '{extension}' is not supported.")
     };

@@ -9,8 +9,9 @@
 @inject ILogger<AlbumDetails> Logger
 @inject AzurePhotoStorage Storage
 @using PhotoIt.Web.Components
+@using PhotoIt.Web.Components.Navigation
 
-<PageTitle>@(album?.Name ?? "Album")</PageTitle>
+<PageTitle>Manage Photo Album</PageTitle>
 
 @if (isLoading)
 {
@@ -36,22 +37,19 @@ else
     }
 
     <div class="album-page-header">
-
-       
         <a href="/Albums"
            class="album-back-link">
             <i class="bi bi-arrow-left" aria-hidden="true"></i>
             <span>Back to albums</span>
         </a>
 
-        <h1 class="album-page-title">
-            @album.Name
-        </h1>
-
-        <div class="album-page-subtitle">
-            Travel Album
+        <div class="album-page-heading">
+            <h1 class="album-page-title">Manage Photo Album</h1>
+            <p class="album-page-subtitle">
+                <span class="album-page-album-name">@album.Name</span>
+                <span class="album-page-album-type">Travel Album</span>
+            </p>
         </div>
-
     </div>
 
     <div class="album-toolbar">
@@ -158,61 +156,29 @@ else
 
     </div>
 
-    
-    <div class="card album-card border-0 shadow-sm rounded-3 h-100">
-        <div class="card-body p-4">
-
-            <!-- Header -->
-            <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
-                <div class="min-w-0">
-                    <h5 class="card-title fw-semibold mb-2">
-                        @album.Name
-                    </h5>
-
-                    <div class="album-folder-badge">
-                        <i class="bi bi-folder2 me-1"></i>
-                        @album.ImageFolderName
-                    </div>
-                </div>
-
-                <span class="badge rounded-pill @(hasLayout || album.Chapters.Count > 0
-                                    ? "text-bg-success"
-                                    : "text-bg-secondary") flex-shrink-0">
-                    <i class="bi @(hasLayout || album.Chapters.Count > 0
-                                        ? "bi-check-circle"
-                                        : "bi-layout-text-window-reverse") me-1"></i>
-                    @(hasLayout ? "Layout ready" : album.Chapters.Count > 0 ? "Chapters ready" : "No layout")
-                </span>
-            </div>
-
-            <!-- Description -->
-            @if (!string.IsNullOrWhiteSpace(album.FullDescription))
-            {
-                <p class="album-description text-secondary mb-4">
-                    @album.FullDescription
-                </p>
-            }
-
+    <div class="album-overview-grid">
+        <div class="album-cover-column">
             <div class="album-cover-actions">
                 <div class="album-cover-preview">
-                @if (!string.IsNullOrWhiteSpace(coverPhotoId))
-                {
-                    <img src="/albums/@album.Id/photos/@coverPhotoId/thumbnail" alt="" />
-                }
-                else
-                {
-                    <span class="album-photo-search-no-cover">No cover photo</span>
-                }
+                    @if (!string.IsNullOrWhiteSpace(coverPhotoId))
+                    {
+                        <img src="/albums/@album.Id/photos/@coverPhotoId/thumbnail" alt="" />
+                    }
+                    else
+                    {
+                        <span class="album-photo-search-no-cover">No cover photo</span>
+                    }
                 </div>
-               
-                <a class="album-photo-search-label" href="/albums/@album.Id/photos" aria-label="Search photos in @album.Name">
+
+                <a class="album-photo-search-label" href="/albums/@album.Id/photos" aria-label="Search photos in this album">
                     <i class="bi bi-search" aria-hidden="true"></i>
                     Search photos
                 </a>
             </div>
+
             @if (canEdit)
             {
-                <details class="album-cover-picker mb-4">
+                <details class="album-cover-picker">
                     <summary>Choose cover photo</summary>
                     @if (coverPhotos.Count > 0)
                     {
@@ -247,62 +213,88 @@ else
                     }
                 </details>
             }
+        </div>
 
-             <section class="album-meta-section">
-             @foreach (var field in SelectedAlbumType.AlbumFields)
-                {                                       
-                    var fieldValue = @GetMetadataValue(field.Id);
-                   
+        <section class="album-overview-content" aria-label="Album overview">
+            <div class="album-overview-heading">
+                <span class="badge rounded-pill @(hasLayout || album.Chapters.Count > 0
+                                    ? "text-bg-success"
+                                    : "text-bg-secondary") flex-shrink-0">
+                    <i class="bi @(hasLayout || album.Chapters.Count > 0
+                                        ? "bi-check-circle"
+                                        : "bi-layout-text-window-reverse") me-1"></i>
+                    @(hasLayout ? "Layout ready" : album.Chapters.Count > 0 ? "Chapters ready" : "No layout")
+                </span>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(album.FullDescription))
+            {
+                <p class="album-description text-secondary">
+                    @album.FullDescription
+                </p>
+            }
+
+            @if (canEdit)
+            {
+                <div class="album-transition-control">
+                    <label class="form-label" for="album-transition">Default page transition</label>
+                    <select id="album-transition" class="form-select" value="@album.DefaultPageTransition"
+                            disabled="@isSavingTransition" @onchange="SaveTransitionAsync">
+                        @foreach (var transition in Enum.GetValues<PageTransition>())
+                        {
+                            <option value="@transition">@PageTransitions.Label(transition)</option>
+                        }
+                    </select>
+                    <small class="text-muted">Pages can override this setting.</small>
+                    @if (transitionError is not null)
+                    {
+                        <div class="text-danger" role="alert">@transitionError</div>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+
+    <section class="card album-details-card" aria-labelledby="album-details-title">
+        <div class="card-body">
+            <h2 id="album-details-title">Album Details</h2>
+            <dl class="album-meta-grid">
+                @foreach (var field in SelectedAlbumType.AlbumFields)
+                {
+                    var fieldValue = GetMetadataValue(field.Id);
                     @if (!string.IsNullOrWhiteSpace(fieldValue))
                     {
-                         <div class="row album-meta-row"> 
-                            <div class="col-12 col-md-6" @key="field.Id">
-                                <label class="meta-label">@field.Label</label>:
-                                <label class="meta-value" id="@($"album-metadata-{field.Id}")">@fieldValue</label>
-
+                        <div class="meta-item" @key="field.Id">
+                            <dt class="meta-label">@field.Label</dt>
+                            <dd class="meta-value" id="@($"album-metadata-{field.Id}")">
+                                @fieldValue
                                 @if (!string.IsNullOrWhiteSpace(field.Unit))
                                 {
                                     <span class="form-text">@field.Unit</span>
                                 }
-                            </div>
-                         </div>
-                    }                  
-
+                            </dd>
+                        </div>
+                    }
                 }
-            </section>
-            
 
-            <!-- Metadata -->
-            <div class="row g-3 album-meta">
-
-                <div class="col-12 col-sm-6">
-                    <div class="meta-item">
-                        <div class="meta-label">
-                            <i class="bi bi-calendar-plus me-1"></i>
-                            Created
-                        </div>
-                        <div class="meta-value">
-                            @album.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")
-                        </div>
-                    </div>
+                <div class="meta-item">
+                    <dt class="meta-label">
+                        <i class="bi bi-calendar-plus me-1" aria-hidden="true"></i>
+                        Created
+                    </dt>
+                    <dd class="meta-value">@album.CreatedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</dd>
                 </div>
 
-                <div class="col-12 col-sm-6">
-                    <div class="meta-item">
-                        <div class="meta-label">
-                            <i class="bi bi-clock-history me-1"></i>
-                            Last updated
-                        </div>
-                        <div class="meta-value">
-                            @album.UpdatedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")
-                        </div>
-                    </div>
+                <div class="meta-item">
+                    <dt class="meta-label">
+                        <i class="bi bi-clock-history me-1" aria-hidden="true"></i>
+                        Last updated
+                    </dt>
+                    <dd class="meta-value">@album.UpdatedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</dd>
                 </div>
-
-            </div>
-
+            </dl>
         </div>
-    </div>
+    </section>
 }
 
 @if (showDeleteConfirmation && album is not null)
@@ -357,6 +349,8 @@ else
     private IReadOnlyList<AlbumPhoto> coverPhotos = [];
     private bool isSavingCover;
     private string? coverPhotoError;
+    private bool isSavingTransition;
+    private string? transitionError;
     private bool canEdit;
     private string? shareUrl;
     private bool shareCopied;
@@ -406,6 +400,43 @@ else
 
      private string GetMetadataValue(string fieldId) =>
         AlbumTypeCatalog.GetValue(album.Metadata, album.AlbumType, fieldId) ?? string.Empty;
+
+     private async Task SaveTransitionAsync(ChangeEventArgs args)
+     {
+         if (album is null || !canEdit || isSavingTransition)
+             return;
+         if (!Enum.TryParse<PageTransition>(args.Value?.ToString(), out var transition) || !Enum.IsDefined(transition))
+         {
+             transitionError = "Choose a valid page transition.";
+             return;
+         }
+
+         isSavingTransition = true;
+         transitionError = null;
+         try
+         {
+             var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+             var ownerId = CurrentUserHelper.GetUserId(auth.User);
+             if (string.IsNullOrWhiteSpace(ownerId))
+                 throw new UnauthorizedAccessException("The album owner is not signed in.");
+             var latest = await Catalog.GetOwnedAsync(ownerId, album.Id);
+             if (latest is null)
+                 throw new InvalidOperationException("The album is no longer available.");
+             latest.DefaultPageTransition = transition;
+             if (!await Catalog.UpdateAsync(latest))
+                 throw new InvalidOperationException("The album is no longer available.");
+             album.DefaultPageTransition = transition;
+         }
+         catch (Exception exception)
+         {
+             Logger.LogError(exception, "Could not save page transition. AlbumId: {AlbumId}", album.Id);
+             transitionError = "Could not save the page transition. Please try again.";
+         }
+         finally
+         {
+             isSavingTransition = false;
+         }
+     }
 
     private async Task SetCoverPhotoAsync(string photoId)
     {

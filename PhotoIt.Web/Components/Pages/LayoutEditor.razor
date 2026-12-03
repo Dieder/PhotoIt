@@ -323,6 +323,16 @@ else
             <div class="editor-panel-content">
                 <div class="row g-3">
                     <div class="col-12">
+                        <label class="form-label" for="page-transition">Transition to next page</label>
+                        <select id="page-transition" class="form-select" @bind="selectedPage.Transition" @bind:after="MarkPageAppearanceChanged">
+                            <option value="">Use album default</option>
+                            @foreach (var transition in Enum.GetValues<PageTransition>())
+                            {
+                                <option value="@transition">@PageTransitions.Label(transition)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12">
                         <label class="form-label" for="page-title">Optional title</label>
                         <input id="page-title"
                                class="form-control"
