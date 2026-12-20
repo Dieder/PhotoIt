@@ -1,5 +1,5 @@
 {
   "appHost": {
-    "path": "CleanCode.AppHost/CleanCode.AppHost.csproj"
+    "path": "PhotoIt.AppHost/PhotoIt.AppHost.csproj"
   }
 }
